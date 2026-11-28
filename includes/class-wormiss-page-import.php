@@ -78,6 +78,9 @@ class Wormiss_Page_Import {
 	/** On a page: the page's address on the iMIS site. */
 	const META_URL = '_wormiss_page_url';
 
+	/** On a page: the slug derived from its iMIS path (the path leaf), so re-nesting can restore it. */
+	const META_SLUG = '_wormiss_page_slug';
+
 	/** On an imported image: the iMIS address it was copied from (so an image is copied once). */
 	const META_FROM = '_wormiss_page_image_from';
 
@@ -457,6 +460,7 @@ class Wormiss_Page_Import {
 			);
 			return $post_id ? 'updated' : 'created';
 		}
+		$slug   = self::path_slug( $path );
 		$fields = [
 			'post_type'    => 'page',
 			'post_title'   => $title,
@@ -475,7 +479,18 @@ class Wormiss_Page_Import {
 			$fields['post_status'] = Wormiss_Settings::get( 'page_import_publish' ) ? 'publish' : 'draft';
 			$fields['post_author'] = self::author();
 			$fields['meta_input']  = [ self::META_KEY => $node['key'] ];
-			$saved                 = wp_insert_post( wp_slash( $fields ), true );
+			// Give the new page a meaningful slug from its iMIS path, and nest it under its parent when
+			// that parent is already imported — so two differently-placed pages that share a title (e.g.
+			// Membership/Join-Now and SkinPro-CPD/Join-Now) get clean nested URLs rather than a flat
+			// "join-now" / "join-now-2". A parent read later is handled by relink() at the end of the run.
+			if ( '' !== $slug ) {
+				$fields['post_name'] = $slug;
+			}
+			$parent_id = '' !== $parent ? self::post_for( $parent ) : 0;
+			if ( $parent_id > 0 && $parent_id !== $post_id ) {
+				$fields['post_parent'] = $parent_id;
+			}
+			$saved = wp_insert_post( wp_slash( $fields ), true );
 		}
 		if ( is_wp_error( $saved ) || ! $saved ) {
 			$reason = is_wp_error( $saved ) ? $saved->get_error_message() : __( 'not saved', 'wormiss' );
@@ -484,6 +499,9 @@ class Wormiss_Page_Import {
 			return 'skipped';
 		}
 		$saved = (int) $saved;
+		if ( '' !== $slug ) {
+			update_post_meta( $saved, self::META_SLUG, $slug );
+		}
 		update_post_meta( $saved, self::META_PARENT, $parent );
 		update_post_meta( $saved, Wormiss_Access::META_ENABLED, $built['members'] );
 		update_post_meta( $saved, self::META_URL, Wormiss_News_Import::page_url( $path ) );
@@ -877,12 +895,18 @@ class Wormiss_Page_Import {
 			$parent_key = (string) get_post_meta( $id, self::META_PARENT, true );
 			$parent     = ( '' !== $parent_key && isset( $by_key[ $parent_key ] ) && $by_key[ $parent_key ] !== $id ) ? $by_key[ $parent_key ] : 0;
 			if ( (int) get_post_field( 'post_parent', $id ) !== $parent ) {
-				wp_update_post(
-					[
-						'ID'          => $id,
-						'post_parent' => $parent,
-					]
-				);
+				$update = [
+					'ID'          => $id,
+					'post_parent' => $parent,
+				];
+				// Re-set the path-based slug under the now-correct parent, so a page created top-level
+				// (before its parent was read) sheds its flat "-2"/"-3" suffix and nests cleanly. WordPress
+				// re-suffixes only on a genuine same-parent collision (two real nodes under one parent).
+				$slug = (string) get_post_meta( $id, self::META_SLUG, true );
+				if ( '' !== $slug ) {
+					$update['post_name'] = $slug;
+				}
+				wp_update_post( $update );
 			}
 		}
 	}

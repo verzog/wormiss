@@ -48,17 +48,20 @@ wanted; if so, build it (wormiss IQA display, or a WP search over the imported l
 
 ## Epic 2 — Cleanup (pre-cutover hygiene) — parallel with Epic 1
 
-2.1 **[dev] Root-cause duplicate imports (most valuable).** Repeated page-imports created
-`-2/-3/-4` duplicates. Make wormiss page-import **idempotent / reconciling** (match on a
-stable key, update in place, optional reconcile — mirroring lad's reconcile and the
-doctor-sync keying) so re-runs stop creating duplicates. *Done:* a re-import creates zero
-new duplicates. *Do before 2.2* so cleanup isn't undone.
+2.1 **[dev] ✔ Path-based nested slugs — done (wormiss 0.77.0).** *Correction to the
+original premise:* the page import was **already idempotent** — it matches each iMIS page
+by its stable HierarchyKey and updates in place, so re-runs never multiplied pages. The
+`-2/-3/-4` slugs came from distinct same-titled RiSE nodes (incl. `-nm` no-menu variants)
+given flat title-derived slugs. Fixed by giving imported pages a path-based slug nested
+under their iMIS parent, so distinct nodes get clean nested URLs (`/membership/join-now/`
+vs `/skinpro-cpd/join-now/`); a re-import tidies the existing ones. No pages are created,
+merged or removed.
 
-2.2 **[dev] De-duplicate pages & prune placeholders.** Collapse `join-now`×4,
-`cpd-requirements`×3, `cpd-participation-compliance`×2, `education-3`, `accreditation-3-2`,
-`locate-a-doctor-2`, `my-account-2`, `membership`/`membership-2`, `australia-2`/
-`new-zealand-2` to one canonical slug each (redirect the discarded ones); delete the default
-`sample-page`. *Done:* one page per section; dups 301 to the canonical.
+2.2 **[owner/dev] Prune genuinely-redundant pages & placeholders.** After 2.1 a re-import
+gives the distinct nodes clean nested slugs, so most `-2/-3` resolve on their own. What's
+left is a *content* decision: the `-nm` no-menu variants and any node the site doesn't need
+twice (draft/redirect those in wp-admin), plus deleting the default `sample-page`. *Done:*
+one page per real section.
 
 2.3 **[dev] Prune test/duplicate events.** Remove `advanced-certificate-of-awesomeness27`,
 `tutorial-sandpit-enrolment`, `cscm-legacy-26`, and the `certificate-of-dermoscopy-2…6`
