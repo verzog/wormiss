@@ -413,6 +413,7 @@ class Wormiss_Page_Import {
 			: ( '' !== $node['title'] ? $node['title'] : sanitize_text_field( (string) ( $nav->AlternateName ?? '' ) ) );
 		$path    = (string) ( $nav->Path ?? '' );
 		// phpcs:enable
+		$slug = self::path_slug( $path );
 		// Never create or overwrite the site's own system pages (WooCommerce's cart, checkout, account
 		// or shop, or the front page, posts page or privacy policy): an iMIS nav item of the same name
 		// would otherwise collide with a working page the site needs.
@@ -432,6 +433,11 @@ class Wormiss_Page_Import {
 		// not yet stamped as an imported page), instead of creating a duplicate of it.
 		if ( ! $post_id ) {
 			$post_id = self::adoptable( $title, $path );
+		}
+		// Stamp the path slug on an existing page now — even if the import then skips this page as
+		// unchanged — so relink() can give a page imported before this release its clean nested slug.
+		if ( $post_id && '' !== $slug && (string) get_post_meta( $post_id, self::META_SLUG, true ) !== $slug ) {
+			update_post_meta( $post_id, self::META_SLUG, $slug );
 		}
 		$built = self::content( $client, $content, $title, $report, self::label( $node ), (string) ( $node['key'] ?? '' ) );
 		if ( null === $built ) {
@@ -460,7 +466,6 @@ class Wormiss_Page_Import {
 			);
 			return $post_id ? 'updated' : 'created';
 		}
-		$slug   = self::path_slug( $path );
 		$fields = [
 			'post_type'    => 'page',
 			'post_title'   => $title,
@@ -894,18 +899,23 @@ class Wormiss_Page_Import {
 			}
 			$parent_key = (string) get_post_meta( $id, self::META_PARENT, true );
 			$parent     = ( '' !== $parent_key && isset( $by_key[ $parent_key ] ) && $by_key[ $parent_key ] !== $id ) ? $by_key[ $parent_key ] : 0;
+			$update     = [];
 			if ( (int) get_post_field( 'post_parent', $id ) !== $parent ) {
-				$update = [
-					'ID'          => $id,
-					'post_parent' => $parent,
-				];
-				// Re-set the path-based slug under the now-correct parent, so a page created top-level
-				// (before its parent was read) sheds its flat "-2"/"-3" suffix and nests cleanly. WordPress
-				// re-suffixes only on a genuine same-parent collision (two real nodes under one parent).
-				$slug = (string) get_post_meta( $id, self::META_SLUG, true );
-				if ( '' !== $slug ) {
-					$update['post_name'] = $slug;
+				$update['post_parent'] = $parent;
+			}
+			// Give the page its path-based slug under the correct parent, so a page created top-level
+			// (before its parent was read) or imported before this release sheds its flat "-2"/"-3"
+			// suffix and nests cleanly. wp_unique_post_slug is computed first, so this writes only when
+			// the slug actually changes (no churn), and WordPress still suffixes a genuine same-parent clash.
+			$slug = (string) get_post_meta( $id, self::META_SLUG, true );
+			if ( '' !== $slug ) {
+				$unique = wp_unique_post_slug( $slug, $id, (string) get_post_status( $id ), 'page', $parent );
+				if ( (string) get_post_field( 'post_name', $id ) !== $unique ) {
+					$update['post_name'] = $unique;
 				}
+			}
+			if ( [] !== $update ) {
+				$update['ID'] = $id;
 				wp_update_post( $update );
 			}
 		}

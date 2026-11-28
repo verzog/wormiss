@@ -611,6 +611,35 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A page imported before this release (a stale "-2" slug and no path-slug meta) has its slug
+	 * tidied on the next import, even though its content is unchanged and its parent does not move.
+	 *
+	 * @return void
+	 */
+	public function test_reimport_tidies_legacy_suffixed_slug(): void {
+		$this->queue_tree();
+		Wormiss_Page_Import::run();
+		$team = Wormiss_Page_Import::post_for( self::TEAM_H );
+		$this->assertGreaterThan( 0, $team );
+
+		// Simulate a page from before this release: a flat suffixed slug and no path-slug meta.
+		wp_update_post(
+			[
+				'ID'        => $team,
+				'post_name' => 'our-team-2',
+			]
+		);
+		delete_post_meta( $team, Wormiss_Page_Import::META_SLUG );
+		$this->assertSame( 'our-team-2', get_post_field( 'post_name', $team ) );
+
+		// Re-import: the content is unchanged (one() skips the page), but the slug is still restored.
+		$this->queue_tree();
+		$report = Wormiss_Page_Import::run();
+		$this->assertSame( 0, $report['created'] + $report['updated'] );
+		$this->assertSame( 'our-team', get_post_field( 'post_name', $team ) );
+	}
+
+	/**
 	 * The import records each page's content-panel names and zones in the report (for the audit log),
 	 * as a diagnostic that does not change the imported pages.
 	 *
