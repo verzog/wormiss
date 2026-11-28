@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.76.0
+Stable tag: 0.77.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.77.0 =
+* Page import: imported pages now take their slug from the iMIS path and nest under their iMIS parent at creation, so two pages that share a title but sit in different parts of the tree (e.g. Membership → Join Now and SkinPro CPD → Join Now) get clean nested URLs (/membership/join-now/, /skinpro-cpd/join-now/) instead of a flat join-now / join-now-2. When a run re-nests a page that was created before its parent was read, its slug is restored under the correct parent, dropping stale -2/-3 suffixes; WordPress still suffixes only genuine same-parent collisions. The import was already idempotent (each iMIS page is matched by its stable HierarchyKey and updated in place), so this only improves slugs and nesting — no pages are created, merged or removed.
 
 = 0.76.0 =
 * Doctor directory sync, phase two: a nightly automatic run and background geocoding. The sync now runs itself once a night (about 2:15 am in the site's timezone) while it is enabled, as well as on demand from the "Sync now" button; turning it off removes the schedule. After each sync, pins that still have no coordinates are geocoded in small background batches that pick up where they left off, so a large directory never stalls a single request; geocoding uses Google when a key is set in Locate a Doctor, otherwise the free OpenStreetMap service. A row that arrives without coordinates no longer overwrites a pin's existing coordinates, and a pin whose address changed is re-geocoded. The Doctors settings screen shows the next automatic run and how many pins still need coordinates, and the "Sync now" button is disabled while a run is already queued.

@@ -546,6 +546,100 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * Two pages that share a title but sit under different parents get clean, distinct nested slugs
+	 * (both "join-now", each under its own parent) rather than a flat "join-now" / "join-now-2".
+	 *
+	 * @return void
+	 */
+	public function test_same_title_pages_get_distinct_nested_slugs(): void {
+		$mem_h      = '11111111-0000-0000-0000-000000000001';
+		$cpd_h      = '22222222-0000-0000-0000-000000000002';
+		$join_a_h   = '33333333-0000-0000-0000-000000000003';
+		$join_a_con = 'aaaaaaaa-0000-0000-0000-000000000031';
+		$join_b_h   = '44444444-0000-0000-0000-000000000004';
+		$join_b_con = 'aaaaaaaa-0000-0000-0000-000000000041';
+		$no_content = '00000000-0000-0000-0000-000000000000';
+
+		$rows = [
+			[
+				'HierarchyKey'       => $mem_h,
+				'DocumentVersionKey' => '11111111-0000-0000-0000-0000000000a1',
+				'AlternateName'      => 'Membership',
+			],
+			[
+				'HierarchyKey'       => $join_a_h,
+				'DocumentVersionKey' => '33333333-0000-0000-0000-0000000000a3',
+				'AlternateName'      => 'Join Now',
+			],
+			[
+				'HierarchyKey'       => $cpd_h,
+				'DocumentVersionKey' => '22222222-0000-0000-0000-0000000000a2',
+				'AlternateName'      => 'SkinPro CPD',
+			],
+			[
+				'HierarchyKey'       => $join_b_h,
+				'DocumentVersionKey' => '44444444-0000-0000-0000-0000000000a4',
+				'AlternateName'      => 'Join Now',
+			],
+		];
+		$this->imis->token()
+			->reply( '/api/iqa', 200, Wormiss_Fake_Imis::page( $rows ) )
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( $no_content, self::ROOT_H, 'Membership', '@/web/membership' ) )
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( $join_a_con, $mem_h, 'Join Now', '@/web/membership/join-now' ) )
+			->reply( '/api/Document/_Execute', 200, $this->content_doc( '<p>Join via Membership.</p>' ) )
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( $no_content, self::ROOT_H, 'SkinPro CPD', '@/web/skinpro-cpd' ) )
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( $join_b_con, $cpd_h, 'Join Now', '@/web/skinpro-cpd/join-now' ) )
+			->reply( '/api/Document/_Execute', 200, $this->content_doc( '<p>Join via CPD.</p>' ) );
+
+		$report = Wormiss_Page_Import::run();
+		$this->assertSame( 'ok', $report['status'], implode( ' ', $report['notes'] ) );
+
+		$mem    = Wormiss_Page_Import::post_for( $mem_h );
+		$cpd    = Wormiss_Page_Import::post_for( $cpd_h );
+		$join_a = Wormiss_Page_Import::post_for( $join_a_h );
+		$join_b = Wormiss_Page_Import::post_for( $join_b_h );
+		$this->assertGreaterThan( 0, $join_a );
+		$this->assertGreaterThan( 0, $join_b );
+		$this->assertNotSame( $join_a, $join_b, 'The two Join Now nodes are separate pages.' );
+
+		// Each nests under its own parent...
+		$this->assertSame( $mem, (int) get_post_field( 'post_parent', $join_a ) );
+		$this->assertSame( $cpd, (int) get_post_field( 'post_parent', $join_b ) );
+		// ...and both keep the clean path slug, because they live under different parents.
+		$this->assertSame( 'join-now', get_post_field( 'post_name', $join_a ) );
+		$this->assertSame( 'join-now', get_post_field( 'post_name', $join_b ) );
+	}
+
+	/**
+	 * A page imported before this release (a stale "-2" slug and no path-slug meta) has its slug
+	 * tidied on the next import, even though its content is unchanged and its parent does not move.
+	 *
+	 * @return void
+	 */
+	public function test_reimport_tidies_legacy_suffixed_slug(): void {
+		$this->queue_tree();
+		Wormiss_Page_Import::run();
+		$team = Wormiss_Page_Import::post_for( self::TEAM_H );
+		$this->assertGreaterThan( 0, $team );
+
+		// Simulate a page from before this release: a flat suffixed slug and no path-slug meta.
+		wp_update_post(
+			[
+				'ID'        => $team,
+				'post_name' => 'our-team-2',
+			]
+		);
+		delete_post_meta( $team, Wormiss_Page_Import::META_SLUG );
+		$this->assertSame( 'our-team-2', get_post_field( 'post_name', $team ) );
+
+		// Re-import: the content is unchanged (one() skips the page), but the slug is still restored.
+		$this->queue_tree();
+		$report = Wormiss_Page_Import::run();
+		$this->assertSame( 0, $report['created'] + $report['updated'] );
+		$this->assertSame( 'our-team', get_post_field( 'post_name', $team ) );
+	}
+
+	/**
 	 * The import records each page's content-panel names and zones in the report (for the audit log),
 	 * as a diagnostic that does not change the imported pages.
 	 *

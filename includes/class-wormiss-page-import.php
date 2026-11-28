@@ -78,6 +78,9 @@ class Wormiss_Page_Import {
 	/** On a page: the page's address on the iMIS site. */
 	const META_URL = '_wormiss_page_url';
 
+	/** On a page: the slug derived from its iMIS path (the path leaf), so re-nesting can restore it. */
+	const META_SLUG = '_wormiss_page_slug';
+
 	/** On an imported image: the iMIS address it was copied from (so an image is copied once). */
 	const META_FROM = '_wormiss_page_image_from';
 
@@ -410,6 +413,7 @@ class Wormiss_Page_Import {
 			: ( '' !== $node['title'] ? $node['title'] : sanitize_text_field( (string) ( $nav->AlternateName ?? '' ) ) );
 		$path    = (string) ( $nav->Path ?? '' );
 		// phpcs:enable
+		$slug = self::path_slug( $path );
 		// Never create or overwrite the site's own system pages (WooCommerce's cart, checkout, account
 		// or shop, or the front page, posts page or privacy policy): an iMIS nav item of the same name
 		// would otherwise collide with a working page the site needs.
@@ -429,6 +433,11 @@ class Wormiss_Page_Import {
 		// not yet stamped as an imported page), instead of creating a duplicate of it.
 		if ( ! $post_id ) {
 			$post_id = self::adoptable( $title, $path );
+		}
+		// Stamp the path slug on an existing page now — even if the import then skips this page as
+		// unchanged — so relink() can give a page imported before this release its clean nested slug.
+		if ( $post_id && '' !== $slug && (string) get_post_meta( $post_id, self::META_SLUG, true ) !== $slug ) {
+			update_post_meta( $post_id, self::META_SLUG, $slug );
 		}
 		$built = self::content( $client, $content, $title, $report, self::label( $node ), (string) ( $node['key'] ?? '' ) );
 		if ( null === $built ) {
@@ -475,7 +484,18 @@ class Wormiss_Page_Import {
 			$fields['post_status'] = Wormiss_Settings::get( 'page_import_publish' ) ? 'publish' : 'draft';
 			$fields['post_author'] = self::author();
 			$fields['meta_input']  = [ self::META_KEY => $node['key'] ];
-			$saved                 = wp_insert_post( wp_slash( $fields ), true );
+			// Give the new page a meaningful slug from its iMIS path, and nest it under its parent when
+			// that parent is already imported — so two differently-placed pages that share a title (e.g.
+			// Membership/Join-Now and SkinPro-CPD/Join-Now) get clean nested URLs rather than a flat
+			// "join-now" / "join-now-2". A parent read later is handled by relink() at the end of the run.
+			if ( '' !== $slug ) {
+				$fields['post_name'] = $slug;
+			}
+			$parent_id = '' !== $parent ? self::post_for( $parent ) : 0;
+			if ( $parent_id > 0 && $parent_id !== $post_id ) {
+				$fields['post_parent'] = $parent_id;
+			}
+			$saved = wp_insert_post( wp_slash( $fields ), true );
 		}
 		if ( is_wp_error( $saved ) || ! $saved ) {
 			$reason = is_wp_error( $saved ) ? $saved->get_error_message() : __( 'not saved', 'wormiss' );
@@ -484,6 +504,9 @@ class Wormiss_Page_Import {
 			return 'skipped';
 		}
 		$saved = (int) $saved;
+		if ( '' !== $slug ) {
+			update_post_meta( $saved, self::META_SLUG, $slug );
+		}
 		update_post_meta( $saved, self::META_PARENT, $parent );
 		update_post_meta( $saved, Wormiss_Access::META_ENABLED, $built['members'] );
 		update_post_meta( $saved, self::META_URL, Wormiss_News_Import::page_url( $path ) );
@@ -876,13 +899,24 @@ class Wormiss_Page_Import {
 			}
 			$parent_key = (string) get_post_meta( $id, self::META_PARENT, true );
 			$parent     = ( '' !== $parent_key && isset( $by_key[ $parent_key ] ) && $by_key[ $parent_key ] !== $id ) ? $by_key[ $parent_key ] : 0;
+			$update     = [];
 			if ( (int) get_post_field( 'post_parent', $id ) !== $parent ) {
-				wp_update_post(
-					[
-						'ID'          => $id,
-						'post_parent' => $parent,
-					]
-				);
+				$update['post_parent'] = $parent;
+			}
+			// Give the page its path-based slug under the correct parent, so a page created top-level
+			// (before its parent was read) or imported before this release sheds its flat "-2"/"-3"
+			// suffix and nests cleanly. wp_unique_post_slug is computed first, so this writes only when
+			// the slug actually changes (no churn), and WordPress still suffixes a genuine same-parent clash.
+			$slug = (string) get_post_meta( $id, self::META_SLUG, true );
+			if ( '' !== $slug ) {
+				$unique = wp_unique_post_slug( $slug, $id, (string) get_post_status( $id ), 'page', $parent );
+				if ( (string) get_post_field( 'post_name', $id ) !== $unique ) {
+					$update['post_name'] = $unique;
+				}
+			}
+			if ( [] !== $update ) {
+				$update['ID'] = $id;
+				wp_update_post( $update );
 			}
 		}
 	}

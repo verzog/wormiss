@@ -76,12 +76,20 @@ Resources, SkinTalk, Noticeboard, Webinar/Video library; Risk-Prediction-Tool; p
 - **SkinPro CPD library search** (`SkinPro-CPD-Search`) — confirm; the video/webinar
   libraries exist but the CPD search specifically may not.
 
-**Cleanup before cutover (duplicate slugs from repeated page-imports — the "not full
-setup yet"):** `join-now` ×4, `cpd-requirements` ×3, `cpd-participation-compliance` ×2,
-`education-3`, `accreditation-3-2`, `locate-a-doctor-2`, `my-account-2`, `membership`
-vs `membership-2`, `australia-2` / `new-zealand-2`, and the default `sample-page`. A
-dedup / import-reconcile pass is needed (the same reconcile discipline lad and the
-doctor-sync already apply).
+**Cleanup before cutover (duplicate slugs):** `join-now` ×4, `cpd-requirements` ×3,
+`cpd-participation-compliance` ×2, `education-3`, `accreditation-3-2`, `locate-a-doctor-2`,
+`my-account-2`, `membership` vs `membership-2`, `australia-2` / `new-zealand-2`, and the
+default `sample-page`.
+
+**Correction (supersedes an earlier note here):** these are **not** from repeated imports.
+The page import is idempotent — each iMIS page is matched by its stable HierarchyKey and
+updated in place, so re-running never multiplied pages. The `-2/-3/-4` slugs are distinct
+same-titled RiSE nodes (including `-nm` "no-menu" variants) that were given flat
+title-derived slugs. **wormiss 0.77.0** gives imported pages a path-based slug nested under
+their iMIS parent, so distinct nodes read as `/membership/join-now/` vs
+`/skinpro-cpd/join-now/` instead of `join-now` / `join-now-2`, and a re-import tidies the
+existing ones. What remains is pruning the genuinely redundant nodes (the `-nm` variants,
+`sample-page`) — a content decision, not an import bug.
 
 **Notes / to confirm:**
 - **WooCommerce** is installed. The plan keeps payments in iMIS (§C) — is WooCommerce
