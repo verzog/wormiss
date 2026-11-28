@@ -4,10 +4,12 @@
 operations, done on the box via Webmin (**File Manager**, **Command Shell**) or an SSH
 session — this is deployment configuration, not plugin code, so it lives on the server.
 
-> **No secrets in this file.** Where a step needs a secret value, generate it on the server
-> and paste it only into the target (SQL prompt, `wp-config.php`, YunoHost setting) — never
-> into a chat, a commit, a log, or this document. If a candidate value is ever echoed into a
-> transcript or log, treat it as burned and generate a fresh one.
+> **No secrets in this file — or in logs/history.** Where a step needs a secret value,
+> generate it on the server and let it reach the target (MariaDB, `wp-config.php`, the
+> YunoHost setting) only through a shell variable, never a literal typed on a command line
+> (which bash and the MariaDB client persist to their history) and never into a chat, a
+> commit, a log, or this document. If a candidate value is ever echoed into a transcript,
+> log or history, treat it as burned and generate a fresh one.
 
 This WordPress app lives at `/var/www/wordpress`, runs on PHP 8.5, and its system user is
 `wordpress`; adjust the paths/versions if yours differ. Take a copy of `wp-config.php` first
@@ -49,37 +51,52 @@ can't reach its database ("Error establishing a database connection"):
 
 From `wp-config.php` the database and user are both `wordpress`, host `localhost`.
 
-**Generate the new password** on the server and keep it to hand (don't paste it into chat).
-Use a value with letters/numbers only — it avoids quote/backslash traps in both the PHP
-string and the SQL:
+**Generate the new password into a shell variable**, so the literal value is never typed on
+a command line. Bash records commands *as typed*, so a later `"$NEWPASS"` is stored verbatim
+(just the name) — the secret itself never reaches `~/.bash_history`. Letters/numbers only
+also avoids quote/backslash traps in both the PHP string and the SQL:
 
 ```bash
-openssl rand -hex 16
+NEWPASS=$(openssl rand -hex 16)
+```
+
+Need to read it off the screen to paste into `wp-config.php` by hand? Print it without
+writing the value to history:
+
+```bash
+printf '%s\n' "$NEWPASS"
 ```
 
 **Step 1 — change it in MariaDB** (YunoHost's MariaDB root logs in over the socket, no
-password needed):
+password needed). Feed the SQL on **stdin** via a heredoc: the shell expands `$NEWPASS` into
+what MariaDB receives, but history keeps only the literal `$NEWPASS`, and the value never
+appears in the process arguments (`ps`) or in `~/.mysql_history`:
 
 ```bash
-sudo mysql
-```
-```sql
-ALTER USER 'wordpress'@'localhost' IDENTIFIED BY 'PASTE_NEW_PASSWORD';
+sudo mysql <<SQL
+ALTER USER 'wordpress'@'localhost' IDENTIFIED BY '$NEWPASS';
 FLUSH PRIVILEGES;
-EXIT;
+SQL
 ```
-(Older MariaDB that rejects `ALTER USER`:
-`SET PASSWORD FOR 'wordpress'@'localhost' = PASSWORD('PASTE_NEW_PASSWORD');`.)
+(Older MariaDB that rejects `ALTER USER`: swap the first line for
+`SET PASSWORD FOR 'wordpress'@'localhost' = PASSWORD('$NEWPASS');`.)
 
 > From here until step 2 the site shows a DB-connection error — expected; do step 2 straight
 > away to close the window.
 
-**Step 2 — update `wp-config.php`.** Webmin → **File Manager** → edit the line:
+**Step 2 — update `wp-config.php`.** With WP-CLI (reads the variable, so it stays out of
+history):
+
+```bash
+sudo -u wordpress wp config set DB_PASSWORD "$NEWPASS" --path=/var/www/wordpress
+```
+
+Or by hand: Webmin → **File Manager** → edit the line to the value from the `printf` above:
 
 ```php
-define( 'DB_PASSWORD', 'PASTE_NEW_PASSWORD' );
+define( 'DB_PASSWORD', 'the-new-password' );
 ```
-Save, then reload the site — it should connect again.
+Reload the site — it should connect again.
 
 **Step 3 — keep YunoHost's setting in sync.** Find the key that holds the DB password (it's
 usually `db_pwd`, but check rather than guess):
@@ -87,16 +104,26 @@ usually `db_pwd`, but check rather than guess):
 ```bash
 sudo cat /etc/yunohost/apps/wordpress/settings.yml
 ```
-Set that same key to the new value:
+Set that same key, referencing the variable (not the literal, so it stays out of history):
 
 ```bash
-sudo yunohost app setting wordpress db_pwd -v 'PASTE_NEW_PASSWORD'
+sudo yunohost app setting wordpress db_pwd -v "$NEWPASS"
 ```
 
-**Step 4 — verify.** The front end and `/wp-admin` load with no DB error. (Unlike the salts,
-this change does **not** log anyone out.)
+**Step 4 — verify, then clear the variable.** The front end and `/wp-admin` load with no DB
+error (unlike the salts, this change does **not** log anyone out). Then drop the value from
+the shell:
 
-**Rollback:** set MariaDB's password back to the old one, or restore `wp-config.php.bak`.
+```bash
+unset NEWPASS
+```
+
+**Rollback.** All three stores must always hold the *same* value, so roll them back
+**together** — reverting only one leaves MariaDB and WordPress disagreeing, which is itself a
+connection outage. Put the old password back in **MariaDB** (same heredoc,
+`IDENTIFIED BY 'old-password'`) **and** in **`wp-config.php`** (restore `wp-config.php.bak`,
+or `wp config set DB_PASSWORD`) **and**, if you had reached step 3, revert the YunoHost
+`db_pwd` setting too.
 
 ---
 
