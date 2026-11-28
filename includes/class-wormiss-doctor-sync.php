@@ -738,6 +738,19 @@ class Wormiss_Doctor_Sync {
 	}
 
 	/**
+	 * Whether the nightly run is scheduled but overdue — a sign WordPress cron is not firing. This is
+	 * the tell-tale of a site put behind a login (e.g. the YunoHost SSO portal), where WordPress's own
+	 * web cron (wp-cron.php) is blocked: the fix is to run cron from a system crontab with WP-CLI
+	 * (see docs/staging-cron.md). An hour's grace absorbs an ordinary wp-cron delay.
+	 *
+	 * @return bool
+	 */
+	public static function is_cron_overdue(): bool {
+		$next = self::next_run();
+		return $next > 0 && $next < time() - HOUR_IN_SECONDS;
+	}
+
+	/**
 	 * Queue a background geocoding pass if any pins still need coordinates.
 	 *
 	 * @return void
@@ -960,5 +973,9 @@ class Wormiss_Doctor_Sync {
 		}
 		echo '<span class="description">' . esc_html( self::summary() ) . '</span>';
 		echo '</form>';
+
+		if ( self::is_cron_overdue() ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'The scheduled sync is overdue, so WordPress cron may not be running. If this site is behind a login (such as the YunoHost SSO portal), WordPress\'s web cron is blocked — run cron from a system crontab with WP-CLI instead (see docs/staging-cron.md).', 'wormiss' ) . '</p></div>';
+		}
 	}
 }

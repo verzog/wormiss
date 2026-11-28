@@ -436,4 +436,22 @@ class Test_Wormiss_Doctor_Sync extends Wormiss_Test_Case {
 	public function test_doctors_tab_registered(): void {
 		$this->assertArrayHasKey( 'doctors', Wormiss_Admin::TABS );
 	}
+
+	/**
+	 * An overdue nightly schedule (WordPress cron not firing, e.g. behind an SSO login) is detected;
+	 * a future schedule, or none, is not.
+	 *
+	 * @return void
+	 */
+	public function test_overdue_cron_is_detected(): void {
+		wp_schedule_event( time() - 2 * HOUR_IN_SECONDS, 'daily', Wormiss_Doctor_Sync::DAILY_HOOK );
+		$this->assertTrue( Wormiss_Doctor_Sync::is_cron_overdue() );
+
+		wp_clear_scheduled_hook( Wormiss_Doctor_Sync::DAILY_HOOK );
+		wp_schedule_event( time() + DAY_IN_SECONDS, 'daily', Wormiss_Doctor_Sync::DAILY_HOOK );
+		$this->assertFalse( Wormiss_Doctor_Sync::is_cron_overdue() );
+
+		wp_clear_scheduled_hook( Wormiss_Doctor_Sync::DAILY_HOOK );
+		$this->assertFalse( Wormiss_Doctor_Sync::is_cron_overdue() );
+	}
 }
