@@ -12,11 +12,13 @@ action only the owner can do; **[dev]** = build work.
 
 ## Epic 0 — Foundations / unblockers (do first; small)
 
-0.1 **[dev] Fix scheduled jobs behind SSO.** With staging behind YunoHost SSO, default
-HTTP wp-cron is gated, so the nightly doctor sync, geocode continuation and imports stop.
-Set `define( 'DISABLE_WP_CRON', true )` and a system crontab running WP-CLI
-(`wp cron event run --due-now`). *Done when:* a scheduled sync fires and is logged while
-the site is gated.
+0.1 **[owner/dev] Fix scheduled jobs behind SSO.** Default HTTP wp-cron is gated by SSOwat,
+so the nightly doctor sync, geocode continuation and imports stop. **Shipped (wormiss
+0.78.0):** a runbook (`docs/staging-cron.md`) and an overdue-sync warning on the Doctors
+screen, so a stalled cron is visible instead of silent. **Owner step (on the server):**
+`define( 'DISABLE_WP_CRON', true )` + a system crontab running WP-CLI
+(`wp cron event run --due-now`). *Done when:* a scheduled sync fires and is logged while the
+site is gated, and the overdue warning is clear.
 
 0.2 **[owner] Three decisions that gate later work:**
 - **WooCommerce** — keep as a WordPress store (non-membership items) or remove? Everything

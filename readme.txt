@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.77.0
+Stable tag: 0.78.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.78.0 =
+* Doctor directory sync: the Doctors settings screen now warns when the scheduled sync is overdue, which usually means WordPress cron has stopped running — the tell-tale of a site placed behind a login (such as the YunoHost SSO portal), where WordPress's own web cron (wp-cron.php) is blocked. A new doc, docs/staging-cron.md, explains the fix: turn off WordPress web cron and run cron from a system crontab with WP-CLI, so the nightly sync, background geocoding and imports keep running behind the login.
 
 = 0.77.0 =
 * Page import: imported pages now take their slug from the iMIS path and nest under their iMIS parent at creation, so two pages that share a title but sit in different parts of the tree (e.g. Membership → Join Now and SkinPro CPD → Join Now) get clean nested URLs (/membership/join-now/, /skinpro-cpd/join-now/) instead of a flat join-now / join-now-2. When a run re-nests a page that was created before its parent was read, its slug is restored under the correct parent, dropping stale -2/-3 suffixes; WordPress still suffixes only genuine same-parent collisions. The import was already idempotent (each iMIS page is matched by its stable HierarchyKey and updated in place), so this only improves slugs and nesting — no pages are created, merged or removed.
