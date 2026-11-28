@@ -156,9 +156,21 @@ printf '%s\n' "$NEWPASS"
 
 Put that printed hex into `wp-config.php` `DB_PASSWORD` (WP-CLI `wp config set`, or by hand in
 Webmin — the hex, **not** `$NEWPASS`, which only the shell expands), then reload the browser:
-WordPress reads `wp-config.php` on every request, so nothing needs restarting. A `302`
-redirect to the SSO portal (not a `500`) means the database connects again. Finish with the
+WordPress reads `wp-config.php` on every request, so nothing needs restarting. Finish with the
 step 3 YunoHost sync and `unset NEWPASS` as above.
+
+**Confirm recovery with a request that actually reaches WordPress.** While the site is behind
+the YunoHost SSO portal, SSOwat intercepts anonymous requests at nginx and `302`-redirects
+them to the login page *before WordPress runs* (see `docs/staging-cron.md`) — so a `302`, or
+an unauthenticated `curl`, says nothing about the database and can look "recovered" while the
+password is still wrong. Verify one of these instead, each of which runs WordPress and so
+needs the DB:
+
+- load `/wp-admin` in a browser that is **already signed in to the SSO portal** and get the
+  dashboard (not the DB-error page); or
+- `sudo -u wordpress wp db check --path=/var/www/wordpress` (if WP-CLI is installed); or
+- watch `sudo journalctl -u mariadb -f` and confirm the `Access denied … (using password:
+  YES)` warnings have **stopped**.
 
 ---
 
