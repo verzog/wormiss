@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.81.0
+Stable tag: 0.82.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.82.0 =
+* Media library: the list view can now be filtered and sorted by media category, and shown more at a time. The filter bar gains a "media category" dropdown (show just one category and its sub-categories) and a per-page dropdown (20, 50, 100, 200 or 500 attachments at a time); the "Media categories" column is now sortable, grouping images by category with uncategorised ones last. These are list-view features (the rows, not the grid), alongside the "Add to: <category>" bulk action.
 
 = 0.81.0 =
 * Media library: a new "Add to: <category>" bulk action in the Media Library list view lets you tick a hand-picked set of images and add them all to one media category at once, keeping any categories they already have. One entry appears per media category. (This complements the existing Settings → Media tool, which categorises a whole scope — every uncategorised image, or every attachment — at once.) Custom bulk actions are a list-view feature, so switch the Media Library to list view (the rows, not the grid) to use it.
