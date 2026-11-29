@@ -401,6 +401,44 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * An iMIS accordion panel (a content item named "Accordion ...") becomes a native details block —
+	 * its heading the collapsible summary, the rest its body — so a page of accordions (the Scan Your
+	 * Skin "Myths" page, say) imports as collapsible sections rather than a flat list of headings.
+	 *
+	 * @return void
+	 */
+	public function test_accordion_panels_become_details_blocks(): void {
+		$content = [
+			'items' => [
+				[
+					'name' => 'Accordion A skin cancer is gone once it is cut out',
+					'zone' => 2,
+					'html' => '<h4>A skin cancer is gone once it is cut out</h4><p>Have regular skin checks.</p>',
+				],
+				[
+					'name' => 'Accordion Skin cancers only appear brown',
+					'zone' => 2,
+					'html' => '<h4>Skin cancers only appear brown</h4><p>Some appear pink or red.</p>',
+				],
+			],
+		];
+		$body    = Wormiss_Page_Import::build_body( 'Myths', $content );
+		$this->assertSame( 2, substr_count( $body, '<!-- wp:details -->' ), 'Each panel becomes its own details block.' );
+		$this->assertStringContainsString(
+			'<summary>A skin cancer is gone once it is cut out</summary>',
+			$body,
+			'The panel heading becomes the collapsible summary.'
+		);
+		$this->assertStringContainsString( '<!-- wp:paragraph -->', $body, 'The panel body stays a paragraph block.' );
+		$this->assertStringContainsString( 'Have regular skin checks.', $body );
+		$this->assertStringNotContainsString(
+			'<!-- wp:heading',
+			$body,
+			'The heading is the summary, not a separate heading block.'
+		);
+	}
+
+	/**
 	 * A list becomes a list block with a list-item block per item, keeping any icon image inside the
 	 * item.
 	 *

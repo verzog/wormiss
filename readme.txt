@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.79.0
+Stable tag: 0.80.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.80.0 =
+* Page import: iMIS accordion panels now import as native WordPress Details blocks — collapsible, with no JavaScript — instead of a flat list of headings. Each panel's heading becomes the collapsible summary and the rest its body, so a page built from accordions (such as the Scan Your Skin "Myths" page) reads and behaves as it did in iMIS. Panels are recognised by Causeis's "Accordion …" content-item naming.
 
 = 0.79.0 =
 * Page and news import: a single stray control character in an iMIS page (for example a BEL, 0x07, pasted in from Word) no longer makes the whole page unreadable. The content parser now strips characters that XML 1.0 forbids — both the reference form (such as &#x7;) and raw bytes — before reading the page, keeping tab, newline and carriage return. This fixes the Scan Your Skin pages, every one of which carried such a character and so was skipped by the import with "its iMIS page content could not be read".
