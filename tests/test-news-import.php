@@ -205,6 +205,32 @@ class Test_Wormiss_News_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A stray XML-1.0-invalid control character (as the SCCA Scan Your Skin pages carry — a single
+	 * BEL, 0x07, pasted in from Word) must not make the whole page unreadable: parse() strips such
+	 * characters, in reference and raw-byte form, and still returns the content.
+	 *
+	 * @return void
+	 */
+	public function test_parse_strips_invalid_control_characters(): void {
+		$xml = str_replace(
+			'</Content>',
+			"<Stray>&#x7;&#07;\x07</Stray></Content>",
+			$this->page()
+		);
+		// Sanity check: the raw document (before stripping) does not load.
+		$dom      = new DOMDocument();
+		$previous = libxml_use_internal_errors( true );
+		$this->assertFalse( $dom->loadXML( $xml, LIBXML_NONET ) );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous );
+		// parse() strips the invalid characters and still reads the page.
+		$content = Wormiss_News_Import::parse( $xml );
+		$this->assertNotNull( $content );
+		$html = implode( '', array_column( $content['items'], 'html' ) );
+		$this->assertStringContainsString( 'Full article text.', $html );
+	}
+
+	/**
 	 * A title heading with an ampersand (escaped in iMIS) is still recognised as the title.
 	 *
 	 * @return void
