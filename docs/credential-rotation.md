@@ -125,6 +125,53 @@ connection outage. Put the old password back in **MariaDB** (same heredoc,
 or `wp config set DB_PASSWORD`) **and**, if you had reached step 3, revert the YunoHost
 `db_pwd` setting too.
 
+### Recovery — "Error establishing a database connection"
+
+If the site shows **Error establishing a database connection** during or after a password
+rotation, the DB password in `wp-config.php` and the one MariaDB holds have fallen out of
+sync (a typo, a half-finished rotation, or a quote/backslash that broke one of the two
+strings). No data is lost. Confirm it's a mismatch, not a dead server:
+
+```bash
+sudo systemctl status mariadb --no-pager
+```
+
+MariaDB **running** plus repeated `Access denied for user 'wordpress'@'localhost' (using
+password: YES)` in its log is the signature of a mismatch — WordPress is sending *a*
+password, just the wrong one. (`using password: NO` instead means `wp-config.php` has an
+empty `DB_PASSWORD`; **can't connect** rather than access-denied means the server/socket is
+down — start MariaDB, don't touch the password.)
+
+Fix by forcing **both** stores to one fresh value, so you needn't work out which side is
+wrong — do the MariaDB change and reveal the value in a single block, then paste it in:
+
+```bash
+NEWPASS=$(openssl rand -hex 16)
+sudo mysql <<SQL
+ALTER USER 'wordpress'@'localhost' IDENTIFIED BY '$NEWPASS';
+FLUSH PRIVILEGES;
+SQL
+printf '%s\n' "$NEWPASS"
+```
+
+Put that printed hex into `wp-config.php` `DB_PASSWORD` (WP-CLI `wp config set`, or by hand in
+Webmin — the hex, **not** `$NEWPASS`, which only the shell expands), then reload the browser:
+WordPress reads `wp-config.php` on every request, so nothing needs restarting. Finish with the
+step 3 YunoHost sync and `unset NEWPASS` as above.
+
+**Confirm recovery with a request that actually reaches WordPress.** While the site is behind
+the YunoHost SSO portal, SSOwat intercepts anonymous requests at nginx and `302`-redirects
+them to the login page *before WordPress runs* (see `docs/staging-cron.md`) — so a `302`, or
+an unauthenticated `curl`, says nothing about the database and can look "recovered" while the
+password is still wrong. Verify one of these instead, each of which runs WordPress and so
+needs the DB:
+
+- load `/wp-admin` in a browser that is **already signed in to the SSO portal** and get the
+  dashboard (not the DB-error page); or
+- `sudo -u wordpress wp db check --path=/var/www/wordpress` (if WP-CLI is installed); or
+- watch `sudo journalctl -u mariadb -f` and confirm the `Access denied … (using password:
+  YES)` warnings have **stopped**.
+
 ---
 
 ## Notes
