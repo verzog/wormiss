@@ -62,8 +62,13 @@ merged or removed.
 2.2 **[owner/dev] Prune genuinely-redundant pages & placeholders.** After 2.1 a re-import
 gives the distinct nodes clean nested slugs, so most `-2/-3` resolve on their own. What's
 left is a *content* decision: the `-nm` no-menu variants and any node the site doesn't need
-twice (draft/redirect those in wp-admin), plus deleting the default `sample-page`. *Done:*
-one page per real section.
+twice (draft/redirect those in wp-admin), plus deleting the default `sample-page`.
+**Shipped (dev):** a runbook (`docs/page-prune.md`) — re-import first, then an audit keyed on
+`_wormiss_page_key` (imported node = keep; no key = candidate), a keep/draft/delete table for
+the known families, and draft-before-delete safeguards. **Owner step (wp-admin on staging):**
+work the table; WooCommerce defaults wait on 0.2. *Done:* one page per real section,
+`sample-page` deleted and `SYS-iframe-test` drafted/detached (imported nodes are drafted, not
+deleted — a delete recreates on re-import), and the managed menu rebuilt.
 
 2.3 **[dev] Prune test/duplicate events.** Remove `advanced-certificate-of-awesomeness27`,
 `tutorial-sandpit-enrolment`, `cscm-legacy-26`, and the `certificate-of-dermoscopy-2…6`
