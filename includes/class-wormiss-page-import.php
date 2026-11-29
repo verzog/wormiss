@@ -69,6 +69,9 @@ class Wormiss_Page_Import {
 	/** On a page: its parent navigation item's HierarchyKey (for rebuilding the tree). */
 	const META_PARENT = '_wormiss_page_parent';
 
+	/** On a page: the iMIS RootHierarchyKey of its site (which website it belongs to), for per-root menus. */
+	const META_ROOT = '_wormiss_page_root';
+
 	/** On a page: a fingerprint of what it last took from iMIS. */
 	const META_SOURCE = '_wormiss_page_source';
 
@@ -283,6 +286,7 @@ class Wormiss_Page_Import {
 			$version      = strtolower( $cells['documentversionkey'] ?? ( $cells['documentversionid'] ?? '' ) );
 			$content      = strtolower( $cells['relateddocumentversionkey'] ?? '' );
 			$parent       = strtolower( $cells['parenthierarchykey'] ?? ( $cells['adjacenthierarchykey'] ?? '' ) );
+			$root         = strtolower( $cells['roothierarchykey'] ?? '' );
 			$out[ $hkey ] = [
 				'key'     => $hkey,
 				'version' => Wormiss_Content_Check::is_key( $version ) ? $version : '',
@@ -290,6 +294,9 @@ class Wormiss_Page_Import {
 				// them) or, failing that, from the navigation document read below.
 				'content' => ( Wormiss_Content_Check::is_key( $content ) && self::EMPTY_KEY !== $content ) ? $content : '',
 				'parent'  => ( Wormiss_Content_Check::is_key( $parent ) && self::EMPTY_KEY !== $parent ) ? $parent : '',
+				// The website this item belongs to (only when the query includes a RootHierarchyKey
+				// column); used to build a separate navigation menu per site root.
+				'root'    => ( Wormiss_Content_Check::is_key( $root ) && self::EMPTY_KEY !== $root ) ? $root : '',
 				'title'   => sanitize_text_field( $cells['alternatename'] ?? ( $cells['name'] ?? '' ) ),
 			];
 		}
@@ -439,6 +446,12 @@ class Wormiss_Page_Import {
 		if ( $post_id && '' !== $slug && (string) get_post_meta( $post_id, self::META_SLUG, true ) !== $slug ) {
 			update_post_meta( $post_id, self::META_SLUG, $slug );
 		}
+		// Likewise stamp the site root now, so a per-root menu groups an existing page even when its
+		// content has not changed this run (and groups a page imported before this release).
+		$root = (string) ( $node['root'] ?? '' );
+		if ( $post_id && '' !== $root && (string) get_post_meta( $post_id, self::META_ROOT, true ) !== $root ) {
+			update_post_meta( $post_id, self::META_ROOT, $root );
+		}
 		$built = self::content( $client, $content, $title, $report, self::label( $node ), (string) ( $node['key'] ?? '' ) );
 		if ( null === $built ) {
 			// The content could not be read this time (content() noted why): leave the page as it is,
@@ -508,6 +521,9 @@ class Wormiss_Page_Import {
 			update_post_meta( $saved, self::META_SLUG, $slug );
 		}
 		update_post_meta( $saved, self::META_PARENT, $parent );
+		if ( '' !== $root ) {
+			update_post_meta( $saved, self::META_ROOT, $root );
+		}
 		update_post_meta( $saved, Wormiss_Access::META_ENABLED, $built['members'] );
 		update_post_meta( $saved, self::META_URL, Wormiss_News_Import::page_url( $path ) );
 		$complete = self::images( $saved, $built['html'], self::label( $node ), $report );

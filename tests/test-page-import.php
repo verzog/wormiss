@@ -230,6 +230,7 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 					'Alternate Name'               => 'About Us',
 					'Related Document Version Key' => self::ABOUT_CON,
 					'Parent Hierarchy Key'         => self::ROOT_H,
+					'Root Hierarchy Key'           => self::ROOT_H,
 				],
 				[ 'HierarchyKey' => self::ABOUT_H ],
 				[ 'HierarchyKey' => 'not-a-key' ],
@@ -239,6 +240,7 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 		$this->assertSame( self::ABOUT_NAV, $nodes[ self::ABOUT_H ]['version'] );
 		$this->assertSame( self::ABOUT_CON, $nodes[ self::ABOUT_H ]['content'] );
 		$this->assertSame( self::ROOT_H, $nodes[ self::ABOUT_H ]['parent'] );
+		$this->assertSame( self::ROOT_H, $nodes[ self::ABOUT_H ]['root'], 'The RootHierarchyKey column is captured.' );
 		$this->assertSame( 'About Us', $nodes[ self::ABOUT_H ]['title'] );
 	}
 

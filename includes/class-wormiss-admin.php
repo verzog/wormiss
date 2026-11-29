@@ -437,6 +437,7 @@ class Wormiss_Admin {
 		self::field( 'page_import_query', __( 'Page query', 'wormiss' ), 'wormiss_page_import' );
 		self::field( 'page_import_menu', __( 'Build a navigation menu', 'wormiss' ), 'wormiss_page_import' );
 		self::field( 'page_import_menu_name', __( 'Navigation menu name', 'wormiss' ), 'wormiss_page_import' );
+		self::field( 'page_import_menu_per_root', __( 'A menu per site root', 'wormiss' ), 'wormiss_page_import' );
 
 		$title = __( 'Members\' blog', 'wormiss' );
 		self::section( 'wormiss_blog', $title, [ __CLASS__, 'blog_intro' ] );
@@ -1257,6 +1258,7 @@ class Wormiss_Admin {
 			case 'page_import_dry_run':
 			case 'page_import_publish':
 			case 'page_import_menu':
+			case 'page_import_menu_per_root':
 			case 'blog_import_enabled':
 			case 'blog_import_dry_run':
 			case 'blog_import_incremental':
@@ -1343,6 +1345,14 @@ class Wormiss_Admin {
 						. ' ' . esc_html__( 'one entry per imported, published page, nested and ordered as in iMIS. On a classic theme this is a', 'wormiss' )
 						. ' ' . esc_html__( 'menu you assign to a theme location once under Appearance > Menus; on a block theme it is a Navigation', 'wormiss' )
 						. ' ' . esc_html__( 'you point the Navigation block at once in the Site Editor. The import manages it, so avoid editing it by hand.', 'wormiss' )
+						. '</span>';
+				}
+				if ( 'page_import_menu_per_root' === $key ) {
+					echo ' <span class="description">'
+						. esc_html__( 'Block themes only. Build a separate Navigation for each website (iMIS site root) instead of one', 'wormiss' )
+						. ' ' . esc_html__( 'combined menu, so you can point each brand\'s header at its own menu. The query must include a', 'wormiss' )
+						. ' ' . esc_html__( 'RootHierarchyKey column for this; each menu is named after that site\'s top page (rename it freely in', 'wormiss' )
+						. ' ' . esc_html__( 'the Site Editor). Without the column, the combined menu is built as before.', 'wormiss' )
 						. '</span>';
 				}
 				if ( 'blog_import_incremental' === $key ) {

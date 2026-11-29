@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.82.0
+Stable tag: 0.83.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.83.0 =
+* Page import: a new "A menu per site root" option (block themes) builds a separate navigation menu for each website in the import — for example an "SCCA" menu and a "Scan Your Skin" menu — instead of one combined menu, so each brand's header can point at its own menu. For this the page query must include a RootHierarchyKey column; each menu is named after that site's top page and is matched to its root internally, so you can rename it in the Site Editor without breaking the sync. Without the column (or on a classic theme) the single combined menu is built as before.
 
 = 0.82.0 =
 * Media library: the list view can now be filtered and sorted by media category, and shown more at a time. The filter bar gains a "media category" dropdown (show just one category and its sub-categories) and a per-page dropdown (20, 50, 100, 200 or 500 attachments at a time); the "Media categories" column is now sortable, grouping images by category with uncategorised ones last. These are list-view features (the rows, not the grid), alongside the "Add to: <category>" bulk action.
