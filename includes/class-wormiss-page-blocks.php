@@ -148,6 +148,11 @@ class Wormiss_Page_Blocks {
 			if ( '' === $html ) {
 				continue;
 			}
+			if ( self::is_accordion( (string) ( $item['name'] ?? '' ) ) ) {
+				// An iMIS accordion panel: wrap it so node_block() renders it as a details block (its
+				// heading the summary). cell_blocks() preserves the <details> element on parse.
+				$html = '<details>' . $html . '</details>';
+			}
 			$this_zone = (int) ( $item['zone'] ?? 0 );
 			if ( null !== $zone && $this_zone !== $zone ) {
 				$flush();
@@ -409,11 +414,54 @@ class Wormiss_Page_Blocks {
 				return self::image_block( self::outer_html( $node ), '' );
 			case 'table':
 				return "<!-- wp:table -->\n<figure class=\"wp-block-table\">" . self::outer_html( $node ) . "</figure>\n<!-- /wp:table -->";
+			case 'details':
+				return self::details_block( $node );
 			case 'br':
 				return '';
 			default:
 				return self::html_fallback( self::outer_html( $node ) );
 		}
+	}
+
+	/**
+	 * A details (accordion) block from a <details> element: its first heading becomes the collapsible
+	 * summary and the rest of its content the body. The page import wraps each iMIS accordion panel in a
+	 * <details> element (see cells()), so a page built from accordion panels — the Scan Your Skin "Myths"
+	 * page, say — imports as native, JavaScript-free collapsible sections instead of a flat list.
+	 *
+	 * @param DOMNode $node The <details> element.
+	 * @return string
+	 */
+	private static function details_block( DOMNode $node ): string {
+		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- PHP DOM API.
+		$summary = '';
+		$rest    = [];
+		foreach ( $node->childNodes as $child ) {
+			if ( '' === $summary && XML_ELEMENT_NODE === $child->nodeType
+				&& 1 === preg_match( '/^h[1-6]$/', strtolower( (string) $child->nodeName ) ) ) {
+				$summary = trim( self::inner_html( $child ) );
+				continue;
+			}
+			$rest[] = $child;
+		}
+		// phpcs:enable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase
+		$inner = implode( "\n\n", self::nodes_to_blocks( $rest ) );
+		if ( '' === $summary ) {
+			$summary = esc_html__( 'Details', 'wormiss' );
+		}
+		return "<!-- wp:details -->\n<details class=\"wp-block-details\"><summary>$summary</summary>\n"
+			. $inner . "\n</details>\n<!-- /wp:details -->";
+	}
+
+	/**
+	 * Whether a content item is an iMIS accordion panel, told from its name. Causeis names each accordion
+	 * panel "Accordion <its heading>", so the import can render those panels as collapsible details.
+	 *
+	 * @param string $name The content item's name.
+	 * @return bool
+	 */
+	private static function is_accordion( string $name ): bool {
+		return 0 === stripos( ltrim( $name ), 'accordion ' );
 	}
 
 	/**
