@@ -200,14 +200,15 @@ claims → WordPress roles/capabilities) the right call.
 
 ### What this split means for the build
 
-- **Two sign-in flows in WordPress**, routed by audience. A visitor (or the login entry point) must
-  resolve to the student (SAML/OAuth2) or the staff (OIDC) flow — e.g. separate "Member sign-in" vs
-  "Staff sign-in" entry points, or routing by email domain / an iMIS attribute. **Decide the
-  routing.** (A single protocol for both would be simpler to run; the split is justified only if
-  iMIS/your IdP needs it — confirm that before committing to two.)
-- **Students (SAML/OAuth2):** the subject/NameID must carry (or map to) the **iMIS ID**, so the
-  member lands on their existing WordPress user and `Wormiss_User_Sync` / members-only gating /
-  activity recording all keep working unchanged.
+- **Two sign-in flows in WordPress, routed by separate entry points** — mirroring iMIS, which
+  already splits staff (`/staff`) from students (`/`). WordPress has a **member sign-in** that
+  starts the **SAML** flow and a **staff sign-in at a dedicated path** (e.g. `/staff`) that starts
+  the **OIDC** flow. The audience self-selects by which door they use; no email-domain or attribute
+  routing is needed. That staff path is also the natural home for the staff functions that move into
+  WordPress later.
+- **Students (SAML):** the SAML **NameID is the iMIS ID** (confirmed), so the SAML plugin stamps it
+  straight onto the WordPress account and wormiss matches the member **directly** — no email→ID
+  lookup. `Wormiss_User_Sync`, members-only gating and activity recording all keep working unchanged.
 - **Staff (OIDC):** map the OIDC claims to **WordPress roles/capabilities** (which iMIS staff
   attribute → which WP role). This is what future staff tools in WordPress will authorise against.
 - **One or two WP SSO plugins:** likely an **OIDC client plugin** for staff plus a **SAML (or
@@ -220,15 +221,18 @@ claims → WordPress roles/capabilities) the right call.
 
 ### Open questions to close before wiring
 
-1. **Routing:** how does a visitor reach the student flow vs the staff flow? (Two buttons? domain?
-   an iMIS group/attribute?)
+1. ~~**Routing:** how does a visitor reach the student flow vs the staff flow?~~ **Answered
+   (2026-11-29):** separate entry points, mirroring iMIS (`/staff` for staff, `/` for students).
+   WordPress: a member sign-in (SAML) and a staff sign-in at a dedicated path such as `/staff`
+   (OIDC).
 2. ~~**Protocols confirmed:** does this iMIS tenant expose SAML/OAuth2 for members and OIDC for
    staff?~~ **Answered (2026-11-29):** iMIS already runs **SAML for students** and **OIDC for
    staff**. WordPress adds a SAML SP + an OIDC client accordingly.
 3. **Staff identity source:** does staff OIDC go **direct to iMIS**, or to a **corporate IdP**
    (e.g. Entra/Azure AD) that iMIS federates? That changes who owns staff accounts.
-4. **Claims:** what does iMIS emit as the subject and in the token/assertion — iMIS ID? email?
-   staff roles/groups? These drive the user-match and role mapping.
+4. **Claims:** **SAML (students) answered (2026-11-29):** the NameID is the **iMIS ID** → direct
+   match. **Still open for staff OIDC:** what the token emits as the subject (iMIS ID? email?) and
+   whether it carries a **staff role/group** claim to map to a WordPress role.
 5. **Logout:** is single logout (SLO) across WordPress and iMIS required, or is per-app logout
    acceptable?
 6. **Future staff tools:** keep a running list of the staff functions intended to move into
