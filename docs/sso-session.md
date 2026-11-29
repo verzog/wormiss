@@ -21,9 +21,9 @@ member crosses from WordPress into a page still served by iMIS.
 - **For the pages that must stay in iMIS** (realistically: payments, and the external LMS), make
   **iMIS the OAuth2 / OpenID Connect identity provider** and let WordPress authenticate against it
   (option A), or hand iMIS a short-lived **SSO-URL token** on each deep-link (option B).
-- **Decision taken:** option A, **iMIS as IdP**, split by audience — **students via SAML/OAuth2,
-  staff via OIDC** — with staff functions to move into WordPress over time. See §10 for what that
-  means and the questions still to close.
+- **Decision taken:** option A, **iMIS as IdP**, split by audience — **students via SAML, staff via
+  OIDC** (this mirrors what iMIS is already configured to do) — with staff functions to move into
+  WordPress over time. See §10 for what that means and the questions still to close.
 
 ## 1. Three different things called "SSO" — do not conflate them
 
@@ -185,8 +185,13 @@ client — with the protocol chosen by audience:
 
 | Audience | Who | Protocol | iMIS role |
 |----------|-----|----------|-----------|
-| **Students / members** | iMIS contacts (the people in the member portal) | **SAML / OAuth2** | iMIS authenticates them |
-| **Staff** | SCCA employees / admins | **OpenID Connect** | iMIS (or a corporate IdP it federates) authenticates them |
+| **Students / members** | iMIS contacts (the people in the member portal) | **SAML** | iMIS authenticates them (already configured) |
+| **Staff** | SCCA employees / admins | **OpenID Connect** | iMIS authenticates them (already configured) |
+
+> **Confirmed (2026-11-29):** iMIS already runs **SAML for students** and **OIDC for staff**. So on
+> the WordPress side we add a **SAML Service Provider** (for members) and an **OIDC client** (for
+> staff), both pointed at iMIS as the IdP — we are matching iMIS's existing setup, not inventing a
+> second protocol.
 
 **Direction of travel:** progressively **pull some staff functions into WordPress** (which ones is
 TBA) to **reduce reliance on iMIS/RiSE**. So staff identity in WordPress is not just for login — it
@@ -217,8 +222,9 @@ claims → WordPress roles/capabilities) the right call.
 
 1. **Routing:** how does a visitor reach the student flow vs the staff flow? (Two buttons? domain?
    an iMIS group/attribute?)
-2. **Protocols confirmed:** does this iMIS tenant actually expose **SAML *and* OAuth2** for members
-   and **OIDC** for staff — or would one protocol serve both (simpler)?
+2. ~~**Protocols confirmed:** does this iMIS tenant expose SAML/OAuth2 for members and OIDC for
+   staff?~~ **Answered (2026-11-29):** iMIS already runs **SAML for students** and **OIDC for
+   staff**. WordPress adds a SAML SP + an OIDC client accordingly.
 3. **Staff identity source:** does staff OIDC go **direct to iMIS**, or to a **corporate IdP**
    (e.g. Entra/Azure AD) that iMIS federates? That changes who owns staff accounts.
 4. **Claims:** what does iMIS emit as the subject and in the token/assertion — iMIS ID? email?
