@@ -23,7 +23,7 @@ receivables, reporting) lives in **iMIS**. Option 2 (Stripe-authoritative + iMIS
         ▼                                                                              │
   Stripe-hosted checkout  ◀── member pays here; Stripe handles card data + SCA/3-DS ───┘
         │
-        ▼  webhook (signed)  ──▶  WordPress marks the local registration PAID
+        ▼  webhook (signed)  ──▶  WordPress marks PAID, enrols the member
         │                               │
         │                               ▼  queue an adhoc job (retry + backoff)
         │                        wormiss writes the AR transaction into iMIS
@@ -66,25 +66,37 @@ When this is adopted, update the Money row in `headless-imis-spec.md` and the cl
 
 1. **Member registers** for a paid event/course on WordPress (must be signed in via SSO so we have
    the **iMIS ID** — see `sso-wiring.md`; refuse checkout if no iMIS ID is on the account).
-2. **wormiss creates a durable local registration record** (status `pending`) and a **Stripe
-   Checkout session** server-side, with:
+2. **wormiss finds or creates a durable local registration record** (status `pending`) and a
+   **Stripe Checkout session** server-side. To make a double-submit safe, key this on a **stable
+   checkout-attempt token** (member iMIS ID + product/event code + registration instance), not a
+   fresh row per click:
+   - **create-or-reuse** the `pending` record for that token atomically (e.g. a unique index on the
+     token with an upsert), so two near-simultaneous clicks resolve to **one** record;
    - `amount` taken from the **iMIS-synced price** (§3), never from the browser;
    - `metadata`: the local registration id, the member's iMIS ID, and the product/event code;
-   - a **Stripe idempotency key** = the local registration id (so a double-submit can't create two
-     sessions).
+   - the **Stripe idempotency key** is derived from that stable token (the reused record's id), so a
+     double-submit maps to the **same** Checkout session. A fresh record per click would hand Stripe
+     a different key each time and defeat the dedupe — Stripe only dedupes retries that reuse a key.
 3. **Member pays on the Stripe-hosted page.** Stripe handles the card and **SCA / 3-D Secure**.
 4. **Stripe calls the webhook** (`checkout.session.completed`, backed by `payment_intent.succeeded`).
-   wormiss **verifies the Stripe signature**, looks the record up by metadata, and marks it `paid`.
-   This step is **idempotent on the Stripe event id** (Stripe retries deliveries).
+   wormiss **verifies the Stripe signature**, looks the record up by metadata, marks it `paid`, and
+   **enrols the member right here** (the existing `Wormiss_Event_Registration` / completion path,
+   §10) — enrolment follows confirmed payment, never the iMIS AR post. This step is **idempotent on
+   the Stripe event id** (Stripe retries deliveries), so enrolment runs once.
 5. **wormiss queues an adhoc job** to write the AR transaction to iMIS (§4). The job **retries with
-   backoff**; an iMIS outage does **not** fail the sale — it just delays the AR post.
-6. On a successful post, the record moves to `posted` and stores the **iMIS AR id**. The member is
-   enrolled (the existing `Wormiss_Event_Registration` / completion path, §10).
+   backoff**; an iMIS outage does **not** fail the sale or hold up enrolment — it only delays the
+   AR post.
+6. On a successful post, the record moves `paid` → `posted` and stores the **iMIS AR id**. Step 6 is
+   bookkeeping only; the member was already enrolled at step 4.
 
 ## 3. Pricing — from iMIS, enforced server-side
 
-- The event/course price is **cached into WordPress by the existing event sync** (it already pulls
-  event data). Checkout is built from that cached figure.
+- **Caching the price is new build work, not an existing dependency.** The event sync
+  (`Wormiss_Events::normalise()` / `Wormiss_Event_Import::extras()`) pulls event and registration
+  data — name, dates, registration type, the first registration option's id — but **no amount or
+  currency**. The price lives on the iMIS registration option, so the sync must be **extended** to
+  fetch and cache a **price + currency** per event / registration option (§9). Checkout is then
+  built from that cached figure.
 - **Never trust an amount from the browser** — recompute the price server-side from the cached
   product before creating the Checkout session. (A tampered form field must not change what is
   charged.)
@@ -105,9 +117,14 @@ When this is adopted, update the Money row in `headless-imis-spec.md` and the cl
   so finance, dunning and reporting see the money. **[IMIS]** confirm the exact endpoint and object
   (likely a cash-receipt or an order/invoice marked paid against the member's account) — the current
   spec documents Party/IQA/document-execute calls but not AR; this is new ground.
-- **Idempotency is mandatory.** Pass the local registration id as the AR transaction's external
-  reference, and **check for an existing transaction with that reference before posting**, so a job
-  retry (or a duplicate webhook) never double-posts receivables. Do not assume iMIS dedupes for us.
+- **Idempotency is mandatory, and must be concurrency-safe.** Pass the local registration id as the
+  AR transaction's external reference. A bare check-then-post is **not** enough: two overlapping jobs
+  for the same registration can both read "no transaction yet" and both post. Guard it with a
+  **per-registration atomic claim** — a conditional status transition `paid` → `posting` (an UPDATE
+  only one job can win) before the post, moving to `posted` after — so exactly one job posts. Keep
+  the external-reference pre-check as a second line of defence against a duplicate webhook or a
+  requeue. **[IMIS]** confirm whether the AR endpoint itself accepts an atomic unique reference /
+  idempotency key; if so, use it as well. Do not assume iMIS dedupes for us.
 - Keep the Stripe payment-intent id on the AR transaction (or in a note) so Stripe ↔ iMIS can be
   reconciled (§5).
 
@@ -118,9 +135,18 @@ When this is adopted, update the Money row in `headless-imis-spec.md` and the cl
   (`pending` → `paid` → `posted`, plus `failed`, `refunded`), `stripe_session_id`,
   `stripe_payment_intent`, `imis_ar_id`, timestamps. This holds **no card data** — amounts, ids and
   emails only, which is ordinary metadata, not PCI-regulated.
-- **Reconciliation (scheduled task, daily):** list Stripe charges since the last run and compare
-  against the local store and the posted iMIS AR ids. Flag:
-  - `paid` but not `posted` beyond a threshold (e.g. a few hours) → the iMIS post is stuck; alert.
+- **Reconciliation (scheduled task, daily)** runs **two passes**:
+  1. **Every unresolved local registration, regardless of age** — scan **all** records still `paid`
+     (not `posted` / `refunded` / explicitly resolved), not just a recent window. A post stuck
+     across several runs, or a charge first seen below the alert threshold, stays in scope until it
+     posts or is resolved; a "since the last run" window would let it fall out and become a silent
+     gap.
+  2. **Stripe charges since the last run** — compare incrementally against the local store to catch
+     charges with no local record.
+
+  Flag:
+  - `paid` but not `posted` beyond a threshold (e.g. a few hours) → the iMIS post is stuck; alert
+    (and keep alerting on each run until it clears — pass 1 guarantees it stays examined).
   - a Stripe charge with **no** local record → investigate (manual payment link, etc.).
   - amount mismatches (§3).
   Email the summary to **[finance]**. "Captured at Stripe, iMIS AR pending" is a **normal transient
@@ -168,10 +194,12 @@ When this is adopted, update the Money row in `headless-imis-spec.md` and the cl
 ## 9. What to build in wormiss (and what already exists)
 
 **New:**
-- `Wormiss_Checkout` — create the Stripe Checkout session from the synced price; write the `pending`
-  record.
-- `Wormiss_Stripe_Webhook` — a public REST route: verify signature, mark `paid`, enqueue the AR post;
-  handle `charge.refunded`.
+- **Price/currency sync** — extend the existing event sync to fetch and cache each event /
+  registration option's **amount + currency** (§3); it does not capture this today.
+- `Wormiss_Checkout` — create-or-reuse the `pending` record on a stable attempt token (§2), then
+  create the Stripe Checkout session from the synced price.
+- `Wormiss_Stripe_Webhook` — a public REST route: verify signature, mark `paid`, **enrol the member**
+  (§2 step 4, §10), enqueue the AR post; handle `charge.refunded`.
 - An **AR poster** (adhoc job) — idempotent post to the iMIS AR/commerce API with retry/backoff.
 - The `wormiss_registrations` store (§5) and a **reconciliation scheduled task** (§5).
 - Settings: Stripe publishable/secret keys, webhook secret, test/live mode, the event→AR
@@ -216,8 +244,8 @@ Kept on record at the owner's request, for a later revisit. **Not active.**
 - **Don't fulfil on the browser redirect** — only the signed webhook confirms payment (§2).
 - **Don't trust a browser-supplied amount** — price is server-side from iMIS (§3).
 - **Don't let a card form post to WordPress** — Stripe hosted/Elements only; stay SAQ-A (§8).
-- **Don't post AR without an idempotency check** — a retry or duplicate webhook must not double-post
-  receivables (§4).
+- **Don't post AR with only a check-then-post** — it races; use a per-registration atomic claim so a
+  retry, a duplicate webhook or two overlapping jobs can't double-post receivables (§4).
 - **Don't put Stripe keys or the webhook secret in git** (§8).
 - **Don't block the member's enrolment on the iMIS AR post** — capture first, post in the background
   (§2, §10). That is the whole reliability gain.
