@@ -660,6 +660,7 @@ class Wormiss_News_Import {
 		if ( '' === trim( $xml ) || ! class_exists( 'DOMDocument' ) ) {
 			return null;
 		}
+		$xml      = self::clean_xml( $xml );
 		$dom      = new DOMDocument();
 		$previous = libxml_use_internal_errors( true );
 		// No network, no entity expansion beyond the document's own.
@@ -718,6 +719,7 @@ class Wormiss_News_Import {
 		if ( '' === trim( $xml ) || ! class_exists( 'DOMDocument' ) ) {
 			return [];
 		}
+		$xml      = self::clean_xml( $xml );
 		$dom      = new DOMDocument();
 		$previous = libxml_use_internal_errors( true );
 		$loaded   = $dom->loadXML( $xml, LIBXML_NONET );
@@ -736,6 +738,34 @@ class Wormiss_News_Import {
 			];
 		}
 		return $panels;
+	}
+
+	/**
+	 * Remove characters that XML 1.0 forbids from an iMIS content document, so one stray control
+	 * character cannot make the whole document fail to load (a single BEL, 0x07, pasted in from Word
+	 * was enough to make DOMDocument::loadXML reject an entire Scan Your Skin page). Both raw control
+	 * bytes and numeric character references to them are stripped; tab, newline and carriage return
+	 * are kept, and all valid content is left untouched.
+	 *
+	 * @param string $xml The decoded content XML.
+	 * @return string The XML with XML-invalid characters removed.
+	 */
+	private static function clean_xml( string $xml ): string {
+		// Numeric character references (decimal or hex) to code points XML 1.0 does not allow.
+		$xml = (string) preg_replace_callback(
+			'/&#(x?)([0-9A-Fa-f]+);/',
+			static function ( array $m ): string {
+				$code  = '' === $m[1] ? (int) $m[2] : (int) hexdec( $m[2] );
+				$valid = ( 0x9 === $code || 0xA === $code || 0xD === $code
+					|| ( $code >= 0x20 && $code <= 0xD7FF )
+					|| ( $code >= 0xE000 && $code <= 0xFFFD )
+					|| ( $code >= 0x10000 && $code <= 0x10FFFF ) );
+				return $valid ? $m[0] : '';
+			},
+			$xml
+		);
+		// Raw control bytes, keeping tab (0x09), newline (0x0A) and carriage return (0x0D).
+		return (string) preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $xml );
 	}
 
 	/**

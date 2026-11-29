@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.78.0
+Stable tag: 0.79.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.79.0 =
+* Page and news import: a single stray control character in an iMIS page (for example a BEL, 0x07, pasted in from Word) no longer makes the whole page unreadable. The content parser now strips characters that XML 1.0 forbids — both the reference form (such as &#x7;) and raw bytes — before reading the page, keeping tab, newline and carriage return. This fixes the Scan Your Skin pages, every one of which carried such a character and so was skipped by the import with "its iMIS page content could not be read".
 
 = 0.78.0 =
 * Doctor directory sync: the Doctors settings screen now warns when the scheduled sync is overdue, which usually means WordPress cron has stopped running — the tell-tale of a site placed behind a login (such as the YunoHost SSO portal), where WordPress's own web cron (wp-cron.php) is blocked. A new doc, docs/staging-cron.md, explains the fix: turn off WordPress web cron and run cron from a system crontab with WP-CLI, so the nightly sync, background geocoding and imports keep running behind the login.
