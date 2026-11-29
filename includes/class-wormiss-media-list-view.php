@@ -45,8 +45,11 @@ class Wormiss_Media_List_View {
 
 	/**
 	 * Request var carrying the chosen media category (a term ID) in the list-view filter.
+	 *
+	 * Deliberately NOT the taxonomy name: that is the taxonomy's own query var, and WordPress would
+	 * read the value as a term slug and add a second, conflicting clause to the query.
 	 */
-	const CAT_VAR = 'wormiss_media_cat';
+	const CAT_VAR = 'wormiss_media_category';
 
 	/**
 	 * Request var carrying the chosen attachments-per-page count.
@@ -247,9 +250,10 @@ class Wormiss_Media_List_View {
 		);
 		$clauses['groupby'] = "{$wpdb->posts}.ID";
 		// MIN() picks one name per attachment; ISNULL(...) ASC keeps uncategorised images last either way.
+		// The post ID is a unique final key so category ties have stable, non-repeating page boundaries.
 		$order              = ( 'ASC' === strtoupper( (string) $query->get( 'order' ) ) )
-			? 'ISNULL( MIN( wmc_t.name ) ) ASC, MIN( wmc_t.name ) ASC'
-			: 'ISNULL( MIN( wmc_t.name ) ) ASC, MIN( wmc_t.name ) DESC';
+			? "ISNULL( MIN( wmc_t.name ) ) ASC, MIN( wmc_t.name ) ASC, {$wpdb->posts}.ID ASC"
+			: "ISNULL( MIN( wmc_t.name ) ) ASC, MIN( wmc_t.name ) DESC, {$wpdb->posts}.ID DESC";
 		$clauses['orderby'] = $order;
 		return $clauses;
 	}
