@@ -20,7 +20,7 @@ RiSE pages. It is deliberately a "don't rebuild what's built" document.
 | Layer | System | Notes |
 |---|---|---|
 | Data / records | **iMIS** | Contacts (Party), membership types/status/dates, events, CPD, activities. The source of truth. |
-| Money / lifecycle | **iMIS** | Checkout, pricing, coupons, subscriptions, renewals, invoices, dunning, gateways. **Stays in iMIS, by design** (see `memberpress-replacement-spec.md`). |
+| Money / lifecycle | **iMIS** (book of record) + **WordPress/Stripe** (event/course checkout) | AR, receivables, pricing, coupons, subscriptions, renewals, invoices, dunning and reporting stay in iMIS. The **gateway and checkout for paid event/course registration** move to WordPress + Stripe, with the iMIS AR written server-side afterwards — see `commerce-registration.md`. Membership join/renew checkout stays in iMIS (`memberpress-replacement-spec.md`). |
 | Presentation | **WordPress** | `sccadian` theme renders every public and member page; `wormiss` pulls iMIS data in and gates it. |
 | Integration | **wormiss** | Server-side OAuth to iMIS, IQA + Events + Party calls, caching, sync, SSO, content gating. |
 
