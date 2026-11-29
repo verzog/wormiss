@@ -67,7 +67,8 @@ twice (draft/redirect those in wp-admin), plus deleting the default `sample-page
 `_wormiss_page_key` (imported node = keep; no key = candidate), a keep/draft/delete table for
 the known families, and draft-before-delete safeguards. **Owner step (wp-admin on staging):**
 work the table; WooCommerce defaults wait on 0.2. *Done:* one page per real section,
-`sample-page` and `SYS-iframe-test` gone.
+`sample-page` deleted and `SYS-iframe-test` drafted/detached (imported nodes are drafted, not
+deleted — a delete recreates on re-import), and the managed menu rebuilt.
 
 2.3 **[dev] Prune test/duplicate events.** Remove `advanced-certificate-of-awesomeness27`,
 `tutorial-sandpit-enrolment`, `cscm-legacy-26`, and the `certificate-of-dermoscopy-2…6`

@@ -49,40 +49,58 @@ sudo -u wordpress wp post list --post_type=page --post_status=publish,draft \
   --meta_key=_wormiss_page_key --fields=ID,post_name,post_parent --path=/var/www/wordpress
 
 # Prune candidates — published pages with NO iMIS key (defaults, WooCommerce, hand-made).
+# Quote 'NOT EXISTS' as one argument, or the shell splits it and the filter breaks.
 sudo -u wordpress wp post list --post_type=page --post_status=publish \
-  --meta_compare=NOT EXISTS --meta_key=_wormiss_page_key \
+  --meta_key=_wormiss_page_key --meta_compare='NOT EXISTS' \
   --fields=ID,post_title,post_name --path=/var/www/wordpress
 ```
 
 **Without WP-CLI:** wp-admin → **Pages**. Sort by Title; the duplicate families and
-`sample-page` are visible. Open each twin — the real node has content and a correct parent
-(breadcrumb); the redundant twin is empty or a stray no-menu copy.
+`sample-page` are visible. Open each twin and check its **iMIS page** editor box
+(`_wormiss_page_url`) and place in the tree — keep the node whose URL/parent matches its
+correct iMIS path. **An empty body is not proof of redundancy:** a menu-folder page or an
+iParts-only page (a sign-in form, a map, a cart) is imported empty *on purpose*, for an
+editor to fill, so judge by the iMIS source and the node's role, never by emptiness alone.
+(The importer already refuses to import over the site's own system pages — WooCommerce cart/
+checkout/shop/account, the front/posts/privacy pages — so those are never iMIS twins.)
 
 ## Step 3 — the prune list
 
 | Page / family | Action | Why |
 |---|---|---|
-| `sample-page` | **Delete** | WordPress default; no `_wormiss_page_key`. |
-| `SYS-iframe-test` (under About Us) | **Delete / draft** | RiSE test page, not real content. |
-| `join-now`, `membership`, `education`, `accreditation`, `locate-a-doctor`, `my-account`, `cpd-requirements`, `cpd-participation-compliance`, `australia`, `new-zealand` and their `-2`/`-3`/`-nm` twins | **Keep the real node, draft the twin** | After step 1 each real node has a clean nested slug + `_wormiss_page_key`. Keep that one; **draft** (not delete) any leftover no-menu/empty twin so it's reversible. |
+| `sample-page` | **Delete** | WordPress default; no `_wormiss_page_key`, so the import never recreates it. |
+| `SYS-iframe-test` (under About Us) | **Draft + detach** (not delete) | A RiSE test node — but it *has* a `_wormiss_page_key`, so a permanent delete comes back (see below). Draft it and tick "Stop updating from iMIS", or drop it from the source IQA. |
+| `join-now`, `membership`, `education`, `accreditation`, `locate-a-doctor`, `my-account`, `cpd-requirements`, `cpd-participation-compliance`, `australia`, `new-zealand` and their `-2`/`-3`/`-nm` twins | **Keep the real node, draft the twin** | After step 1 each real node has a clean nested slug + `_wormiss_page_key`. Keep that one; **draft** the leftover twin (reversible, and it survives re-imports as a draft). |
 | WooCommerce `cart`, `checkout`, `shop`, `my-account` | **Leave for now** | Gated on the WooCommerce decision (backlog 0.2). Don't prune until that's settled. |
 
-For each family: keep the page whose `_wormiss_page_url` / parent matches its correct iMIS
-path; **draft** the others first (reversible), confirm nothing 404s or loses a menu item,
-then delete on a later pass if you want them gone for good.
+**Draft imported pages; don't delete them.** The importer is keyed on the iMIS HierarchyKey
+and recognises a suppressed node *only through an existing keyed post*: a drafted page is left
+as a draft on re-import, and a detached one ("Stop updating from iMIS") is skipped entirely.
+But **permanently deleting** a page whose iMIS node is still in the source query makes the
+next import recreate it — *published*, if `page_import_publish` is on. So, for any page that
+has a `_wormiss_page_key`, draft it (optionally detach), or remove its node from the source
+IQA first; keep permanent deletion for the no-key pages only (e.g. `sample-page`). For each
+family: keep the page whose `_wormiss_page_url` / parent matches its correct iMIS path, draft
+the others, and confirm nothing 404s or loses a menu item.
 
 ## Step 4 — after pruning
 
-- Check the primary menu (Appearance → Menus) — drafting a page removes it from menus; re-add
-  if a real section was pointing at a twin you drafted.
+- **Rebuild the navigation** if the managed menu is on (`page_import_menu`). Drafting a page
+  does **not** update the menu on its own — the import builds it publish-only but only *during
+  a run*, with no page-status hook. So after drafting, **re-run the page import** (it rebuilds
+  the menu, dropping the drafted pages) — or edit the menu directly:
+  - **Block theme** (e.g. sccadian): the menu is a `wp_navigation` post (wormiss's own),
+    edited in **Site Editor → Navigation** — **not** Appearance → Menus, which doesn't touch it.
+  - **Classic theme:** Appearance → Menus; re-add a real section if it was pointing at a twin.
 - Spot-check internal links to the old flat slugs (`/join-now-2/` etc.); 2.1's nesting
   changes those URLs, so a redirect may be wanted at cutover (backlog 4.1 covers the full
   redirect map).
 - Re-run the step 2 audit — the candidate list should now be just the deliberate non-iMIS
   pages (home, WooCommerce if kept).
 
-**Done when:** one page per real section, `sample-page` and `SYS-iframe-test` gone, and the
-only no-key pages left are ones you deliberately keep.
+**Done when:** one page per real section, `sample-page` deleted, `SYS-iframe-test` drafted/
+detached (or dropped from the source), the managed menu rebuilt, and the only no-key pages
+left are ones you deliberately keep.
 
 ## Related
 
