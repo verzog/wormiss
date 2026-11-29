@@ -447,9 +447,11 @@ class Wormiss_Page_Import {
 			update_post_meta( $post_id, self::META_SLUG, $slug );
 		}
 		// Likewise stamp the site root now, so a per-root menu groups an existing page even when its
-		// content has not changed this run (and groups a page imported before this release).
+		// content has not changed this run (and groups a page imported before this release). Never on a
+		// dry run, which must not change stored data.
 		$root = (string) ( $node['root'] ?? '' );
-		if ( $post_id && '' !== $root && (string) get_post_meta( $post_id, self::META_ROOT, true ) !== $root ) {
+		if ( empty( $report['dry_run'] ) && $post_id && '' !== $root
+			&& (string) get_post_meta( $post_id, self::META_ROOT, true ) !== $root ) {
 			update_post_meta( $post_id, self::META_ROOT, $root );
 		}
 		$built = self::content( $client, $content, $title, $report, self::label( $node ), (string) ( $node['key'] ?? '' ) );

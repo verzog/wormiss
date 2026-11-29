@@ -1580,6 +1580,43 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A dry run does not persist a page's site root, even when the query now carries a RootHierarchyKey.
+	 *
+	 * @return void
+	 */
+	public function test_dry_run_does_not_stamp_root(): void {
+		// Import About once (no root column), so it exists without a stored root.
+		$this->queue_tree();
+		Wormiss_Page_Import::run();
+		$about = Wormiss_Page_Import::post_for( self::ABOUT_H );
+		$this->assertGreaterThan( 0, $about );
+		$this->assertSame( '', (string) get_post_meta( $about, Wormiss_Page_Import::META_ROOT, true ) );
+
+		// A dry run that now carries a RootHierarchyKey must not write it.
+		update_option( Wormiss_Settings::OPTION, array_merge( Wormiss_Settings::all(), [ 'page_import_dry_run' => true ] ) );
+		$this->imis->token()
+			->reply(
+				'/api/iqa',
+				200,
+				Wormiss_Fake_Imis::page(
+					[
+						[
+							'HierarchyKey'       => self::ABOUT_H,
+							'DocumentVersionKey' => self::ABOUT_NAV,
+							'AlternateName'      => 'About Us',
+							'RootHierarchyKey'   => self::ROOT_H,
+						],
+					]
+				)
+			)
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( self::ABOUT_CON, self::ROOT_H, 'About Us', '@/web/About-Us' ) )
+			->reply( '/api/Document/_Execute', 200, $this->content_doc( '<p>About us text.</p>' ) );
+		Wormiss_Page_Import::run();
+
+		$this->assertSame( '', (string) get_post_meta( $about, Wormiss_Page_Import::META_ROOT, true ), 'A dry run did not persist the site root.' );
+	}
+
+	/**
 	 * A changed page updates, unless the page is detached.
 	 *
 	 * @return void

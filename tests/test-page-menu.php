@@ -407,6 +407,67 @@ class Test_Wormiss_Page_Menu extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * With the option on but no root metadata (e.g. the query has no RootHierarchyKey column), the
+	 * single combined menu is built as before and no per-root Navigation is made.
+	 *
+	 * @return void
+	 */
+	public function test_per_root_without_root_meta_falls_back_to_combined(): void {
+		$this->enable_per_root();
+		$this->page( 'a', '', 'About Us' );
+		$this->page( 'b', 'a', 'Our Team' );
+		$this->build( [ 'a', 'b' ] );
+
+		$this->assertNull( $this->block_nav_for_root( 'none' ), 'No per-root Navigation is made for rootless pages.' );
+		$combined = $this->block_nav();
+		$this->assertInstanceOf( WP_Post::class, $combined, 'The combined menu is built as before.' );
+		$this->assertStringContainsString( '"label":"About Us"', (string) $combined->post_content );
+	}
+
+	/**
+	 * A root that loses its last published page has its Navigation emptied (but kept), rather than left
+	 * showing stale links.
+	 *
+	 * @return void
+	 */
+	public function test_per_root_clears_a_vanished_root(): void {
+		$this->enable_per_root();
+		$scca = $this->page( 'a', '', 'SCCA Home' );
+		$sys  = $this->page( 'c', '', 'Scan Your Skin' );
+		update_post_meta( $scca, Wormiss_Page_Import::META_ROOT, 'root-scca' );
+		update_post_meta( $sys, Wormiss_Page_Import::META_ROOT, 'root-sys' );
+		$this->build( [ 'a', 'c' ] );
+		$this->assertStringContainsString( '"id":' . $sys, (string) $this->block_nav_for_root( 'root-sys' )->post_content );
+
+		wp_delete_post( $sys, true );
+		$this->build( [ 'a' ] );
+
+		$sys_nav = $this->block_nav_for_root( 'root-sys' );
+		$this->assertInstanceOf( WP_Post::class, $sys_nav, 'The Navigation post is kept, not deleted.' );
+		$this->assertSame( '', (string) $sys_nav->post_content, 'The vanished root\'s menu is emptied.' );
+		$this->assertStringContainsString( '"id":' . $scca, (string) $this->block_nav_for_root( 'root-scca' )->post_content );
+	}
+
+	/**
+	 * A page whose stored parent belongs to another root still appears (as a top-level entry) in its
+	 * own root's Navigation, rather than vanishing.
+	 *
+	 * @return void
+	 */
+	public function test_per_root_keeps_a_page_whose_parent_is_another_root(): void {
+		$this->enable_per_root();
+		$scca = $this->page( 'a', '', 'SCCA Home' );
+		$sys  = $this->page( 'c', 'a', 'Scan Your Skin' );
+		update_post_meta( $scca, Wormiss_Page_Import::META_ROOT, 'root-scca' );
+		update_post_meta( $sys, Wormiss_Page_Import::META_ROOT, 'root-sys' );
+		$this->build( [ 'a', 'c' ] );
+
+		$sys_nav = $this->block_nav_for_root( 'root-sys' );
+		$this->assertInstanceOf( WP_Post::class, $sys_nav );
+		$this->assertStringContainsString( '"id":' . $sys, (string) $sys_nav->post_content, 'The page appears in its own root though its parent is in another root.' );
+	}
+
+	/**
 	 * A second block-theme build updates the same Navigation post rather than making another.
 	 *
 	 * @return void

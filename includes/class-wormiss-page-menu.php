@@ -401,24 +401,83 @@ class Wormiss_Page_Menu {
 			$root              = (string) get_post_meta( $pages[ $hkey ], Wormiss_Page_Import::META_ROOT, true );
 			$groups[ $root ][] = $hkey;
 		}
+		$built = [];
 		foreach ( $groups as $root => $group_keys ) {
-			$markup = self::render_tree( $group_keys, $pages );
-			self::save_root_nav( (string) $root, $markup, $group_keys, $pages );
+			if ( '' === (string) $root ) {
+				continue; // Pages with no root fall back to the single combined menu, handled below.
+			}
+			// Render within a page map limited to this root's pages, so a parent that belongs to another
+			// root is treated as absent (the page becomes a top-level entry here rather than vanishing).
+			$group_pages = array_intersect_key( $pages, array_flip( $group_keys ) );
+			$markup      = self::render_tree( $group_keys, $group_pages );
+			self::save_root_nav( (string) $root, $markup, $group_keys, $group_pages );
+			$built[] = (string) $root;
+		}
+		// Pages with no site root (e.g. the query has no RootHierarchyKey column) keep the single
+		// combined menu, exactly as without the per-root option; clear it when there are none this run.
+		if ( ! empty( $groups[''] ) ) {
+			$combined_pages = array_intersect_key( $pages, array_flip( $groups[''] ) );
+			$markup         = self::render_tree( $groups[''], $combined_pages );
+			if ( '' !== $markup || self::block_nav_post() ) {
+				self::save_block_nav( $markup );
+			}
+		} elseif ( self::block_nav_post() ) {
+			self::save_block_nav( '' );
+		}
+		// A root that lost its last published page drops out of the groups above, so empty its managed
+		// Navigation here rather than leaving stale links (including links to pages that now 404).
+		self::clear_absent_root_navs( $built );
+	}
+
+	/**
+	 * Empty the content of each per-root Navigation this import manages whose root got no published
+	 * pages this run (its root key is not in the built list). The Navigation post is kept, not deleted,
+	 * so a header still referencing it is not broken.
+	 *
+	 * @param string[] $built The root keys built this run.
+	 * @return void
+	 */
+	private static function clear_absent_root_navs( array $built ): void {
+		// phpcs:disable WordPress.DB.SlowDBQuery -- One reconcile, once per completed import.
+		$navs = get_posts(
+			[
+				'post_type'        => 'wp_navigation',
+				'post_status'      => [ 'publish', 'draft', 'pending', 'private' ],
+				'numberposts'      => -1,
+				'fields'           => 'ids',
+				'suppress_filters' => true,
+				'meta_key'         => self::NAV_ROOT_FLAG,
+			]
+		);
+		// phpcs:enable
+		foreach ( $navs as $id ) {
+			$flag = (string) get_post_meta( (int) $id, self::NAV_ROOT_FLAG, true );
+			if ( '' !== $flag && ! in_array( $flag, $built, true ) && '' !== (string) get_post( (int) $id )->post_content ) {
+				wp_update_post(
+					wp_slash(
+						[
+							'ID'           => (int) $id,
+							'post_content' => '',
+						]
+					)
+				);
+			}
 		}
 	}
 
 	/**
 	 * Store one site root's Navigation: update the existing one for this root (keeping any editor
 	 * rename) or make it, named after the root's first top-level page. Never creates an empty one.
+	 * The root is always non-empty here (ungrouped pages keep the combined menu, handled by the caller).
 	 *
-	 * @param string            $root       The site RootHierarchyKey ('' for ungrouped pages).
+	 * @param string            $root       The site RootHierarchyKey (non-empty).
 	 * @param string            $markup     Navigation block markup for this root.
 	 * @param string[]          $group_keys The root's hierarchy keys, in order.
 	 * @param array<string,int> $pages      Hierarchy key => page ID.
 	 * @return void
 	 */
 	private static function save_root_nav( string $root, string $markup, array $group_keys, array $pages ): void {
-		$flag     = '' !== $root ? $root : 'none';
+		$flag     = $root;
 		$existing = self::block_nav_post_for_root( $flag );
 		if ( '' === trim( $markup ) && ! $existing ) {
 			return;
