@@ -77,7 +77,9 @@ since there is no MemberPress configuration to reconcile against.
 
 ## Out of scope (explicit)
 
-Payments and the membership lifecycle (checkout, pricing/registration pages,
-coupons, subscriptions, renewals, invoices, dunning, gateways) — all iMIS.
-Drip and content expiration — not used. wormiss gates content; it does not sell
-or renew membership.
+The membership lifecycle and the money **book of record** (pricing, coupons,
+subscriptions, renewals, invoices, dunning, AR, reporting) stay in **iMIS**. The
+one exception: the **gateway and checkout for paid event/course registration**
+move to WordPress + Stripe, with the iMIS AR written server-side afterwards — see
+`commerce-registration.md`. Drip and content expiration — not used. wormiss gates
+content; it does not sell or renew membership.
