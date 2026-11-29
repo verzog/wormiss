@@ -21,6 +21,9 @@ member crosses from WordPress into a page still served by iMIS.
 - **For the pages that must stay in iMIS** (realistically: payments, and the external LMS), make
   **iMIS the OAuth2 / OpenID Connect identity provider** and let WordPress authenticate against it
   (option A), or hand iMIS a short-lived **SSO-URL token** on each deep-link (option B).
+- **Decision taken:** option A, **iMIS as IdP**, split by audience — **students via SAML/OAuth2,
+  staff via OIDC** — with staff functions to move into WordPress over time. See §10 for what that
+  means and the questions still to close.
 
 ## 1. Three different things called "SSO" — do not conflate them
 
@@ -174,3 +177,57 @@ member's iMIS ID on the WP account, not off how they logged in:
   widen it only as a deliberate, scoped project.
 - **Don't rely on cookie-sharing across different domains** — it won't work; use a shared IdP.
 - **Don't confuse the YunoHost host gate with member SSO** (§1).
+
+## 10. Recorded decision — iMIS as IdP, split by audience
+
+**Decided (2026-11-29):** go with **option A** — iMIS is the identity provider, WordPress is a
+client — with the protocol chosen by audience:
+
+| Audience | Who | Protocol | iMIS role |
+|----------|-----|----------|-----------|
+| **Students / members** | iMIS contacts (the people in the member portal) | **SAML / OAuth2** | iMIS authenticates them |
+| **Staff** | SCCA employees / admins | **OpenID Connect** | iMIS (or a corporate IdP it federates) authenticates them |
+
+**Direction of travel:** progressively **pull some staff functions into WordPress** (which ones is
+TBA) to **reduce reliance on iMIS/RiSE**. So staff identity in WordPress is not just for login — it
+is the foundation for WordPress-native staff tools later, which makes **OIDC for staff** (clean
+claims → WordPress roles/capabilities) the right call.
+
+### What this split means for the build
+
+- **Two sign-in flows in WordPress**, routed by audience. A visitor (or the login entry point) must
+  resolve to the student (SAML/OAuth2) or the staff (OIDC) flow — e.g. separate "Member sign-in" vs
+  "Staff sign-in" entry points, or routing by email domain / an iMIS attribute. **Decide the
+  routing.** (A single protocol for both would be simpler to run; the split is justified only if
+  iMIS/your IdP needs it — confirm that before committing to two.)
+- **Students (SAML/OAuth2):** the subject/NameID must carry (or map to) the **iMIS ID**, so the
+  member lands on their existing WordPress user and `Wormiss_User_Sync` / members-only gating /
+  activity recording all keep working unchanged.
+- **Staff (OIDC):** map the OIDC claims to **WordPress roles/capabilities** (which iMIS staff
+  attribute → which WP role). This is what future staff tools in WordPress will authorise against.
+- **One or two WP SSO plugins:** likely an **OIDC client plugin** for staff plus a **SAML (or
+  iMIS's own) plugin** for students, or a single plugin that handles both. wormiss sits *on top* —
+  it reads the authenticated member's iMIS ID; it does not itself perform the SSO handshake.
+- **wormiss is protocol-agnostic:** user-sync, `Wormiss_Members_Only`/`Wormiss_Access`,
+  `Wormiss_Activity`/`Wormiss_Completion`, event registration and `Wormiss_Member_Display` all key
+  off the iMIS ID on the WP account, not off how the person logged in. They work the same behind
+  SAML, OAuth2 or OIDC.
+
+### Open questions to close before wiring
+
+1. **Routing:** how does a visitor reach the student flow vs the staff flow? (Two buttons? domain?
+   an iMIS group/attribute?)
+2. **Protocols confirmed:** does this iMIS tenant actually expose **SAML *and* OAuth2** for members
+   and **OIDC** for staff — or would one protocol serve both (simpler)?
+3. **Staff identity source:** does staff OIDC go **direct to iMIS**, or to a **corporate IdP**
+   (e.g. Entra/Azure AD) that iMIS federates? That changes who owns staff accounts.
+4. **Claims:** what does iMIS emit as the subject and in the token/assertion — iMIS ID? email?
+   staff roles/groups? These drive the user-match and role mapping.
+5. **Logout:** is single logout (SLO) across WordPress and iMIS required, or is per-app logout
+   acceptable?
+6. **Future staff tools:** keep a running list of the staff functions intended to move into
+   WordPress, so the role/capability model is designed once to cover them (each tool is then its
+   own scoped build on top of this identity).
+
+> Each of these is an owner/iMIS-admin decision or a fact about the iMIS tenant — not something
+> wormiss can choose. Once they're answered, the SSO wiring becomes a concrete, short spec.
