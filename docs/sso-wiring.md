@@ -56,11 +56,18 @@ test it. Values specific to your tenants are written as `{{placeholders}}` to fi
 | Auto-provision | match existing (users are created nightly by `Wormiss_User_Sync`); only auto-create if you want pre-sync logins |
 
 ### Hand the iMIS ID to wormiss (the integration point)
-wormiss reads the member's iMIS ID from the user-meta field **`imis_id`** by default (configurable
-in **Wormiss → Settings**, or via the **`wormiss_member_imis_id`** filter). So on SAML login the SP
-plugin must **write the NameID (iMIS ID) into that same field**. Two ways:
-- point the plugin's attribute mapping at `imis_id`, **or**
-- let the plugin write its own field and tell wormiss to read that one via `wormiss_member_imis_id`.
+wormiss stores and reads the member's iMIS ID in the user-meta field named by the **`member_id_meta`**
+setting (**Wormiss → Settings**; default **`imis_id`**). The detail that matters:
+`Wormiss_User_Sync` matches and updates accounts by that **`member_id_meta`** field *directly* — it
+does **not** apply the `wormiss_member_imis_id` filter (that filter only affects identity *reads*,
+not the nightly sync's user matching). So for sign-in **and** sync to agree on the same account:
+
+- **Make the SAML plugin write the NameID (iMIS ID) into the field `member_id_meta` points at**
+  (default `imis_id`) — simplest: set the plugin's attribute mapping to `imis_id`.
+- If the plugin can only write its *own* field, **also set `member_id_meta` to that field** in
+  Wormiss → Settings, so user-sync matches it too. Setting only the `wormiss_member_imis_id` filter
+  is **not enough** — `find_user()` would still look in `member_id_meta`, fall back to email, and
+  break once a member's email changes (profile updates stop; a lapsed member is skipped, not blocked).
 
 Once the iMIS ID is on the account, **everything else keeps working unchanged** — user-sync,
 members-only gating, activity/CPD, event registration, member-display.
@@ -94,9 +101,13 @@ its member button at SAML, or replace the member path with SAML entirely.
 | Identify user by | `email` / `preferred_username` (the Microsoft email) |
 
 ### Map the Entra group/app role → a WordPress role
-Use the plugin's role filter (`openid-connect-generic-user-role`): read the group/app-role claim
-and return the matching WP role (e.g. Entra `{{SCCA Staff}}` → WP `editor`; `{{SCCA Admins}}` →
-`administrator`). **[IT]** fills the group names.
+Map the group/app-role claim to a WordPress role **at login**, using the plugin's **supported
+hooks** — not a one-off filter. OpenID Connect Generic Client runs an action when it applies the
+claims (`openid-connect-generic-update-user-using-current-claim`); a small snippet there reads the
+group/app-role claim and calls `$user->set_role(...)`. Its `openid-connect-generic-alter-user-data`
+filter can adjust the account at provisioning. (There is **no** `openid-connect-generic-user-role`
+filter — confirm the exact hook names against your installed plugin version.) e.g. Entra
+`{{SCCA Staff}}` → WP `editor`; `{{SCCA Admins}}` → `administrator`. **[IT]** fills the group names.
 
 ### Entry point
 A **staff sign-in at `/staff`** (mirroring iMIS) starts the OIDC flow. Keep the OIDC plugin from
@@ -120,8 +131,13 @@ point the endpoints at iMIS's OIDC instead; the plugin config is otherwise the s
 
 - **Students (SAML):** set the SP **SLO** endpoint and the iMIS IdP **SLO URL**; WordPress logout
   then signs the member out of iMIS too, *if iMIS exposes an SLO endpoint*.
-- **Staff (OIDC):** set the plugin's **end-session** redirect to Entra's `end_session_endpoint` so
-  WordPress logout propagates to Microsoft.
+- **Staff (OIDC):** set the plugin's **end-session** redirect (Entra's `end_session_endpoint`) so a
+  **WordPress logout** propagates to Microsoft. **Caveat:** the **wormiss sign-out link is
+  local-only** — `Wormiss_Sign_In::handle()` calls `wp_logout()` and redirects home *without* the
+  plugin's end-session step. So send staff sign-out through the **standard WordPress logout** the
+  OIDC plugin hooks (its `logout_redirect`), **not** the wormiss sign-out link — otherwise staff
+  stay signed into Entra after "signing out". If you keep the wormiss sign-out for staff, treat it
+  as local-only and say so.
 - Where an SLO leg isn't available, fall back to per-app logout (document it for members).
 
 ## 5. Test plan (staging)
