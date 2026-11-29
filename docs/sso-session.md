@@ -209,8 +209,9 @@ claims → WordPress roles/capabilities) the right call.
 - **Students (SAML):** the SAML **NameID is the iMIS ID** (confirmed), so the SAML plugin stamps it
   straight onto the WordPress account and wormiss matches the member **directly** — no email→ID
   lookup. `Wormiss_User_Sync`, members-only gating and activity recording all keep working unchanged.
-- **Staff (OIDC):** map the OIDC claims to **WordPress roles/capabilities** (which iMIS staff
-  attribute → which WP role). This is what future staff tools in WordPress will authorise against.
+- **Staff (OIDC via Microsoft Entra):** WordPress points its staff OIDC client at **Entra** (as iMIS
+  does) and maps an **Entra group / app role** → a **WordPress role/capability**. This is what the
+  future staff tools in WordPress will authorise against, so design the role model once to cover them.
 - **One or two WP SSO plugins:** likely an **OIDC client plugin** for staff plus a **SAML (or
   iMIS's own) plugin** for students, or a single plugin that handles both. wormiss sits *on top* —
   it reads the authenticated member's iMIS ID; it does not itself perform the SSO handshake.
@@ -228,13 +229,20 @@ claims → WordPress roles/capabilities) the right call.
 2. ~~**Protocols confirmed:** does this iMIS tenant expose SAML/OAuth2 for members and OIDC for
    staff?~~ **Answered (2026-11-29):** iMIS already runs **SAML for students** and **OIDC for
    staff**. WordPress adds a SAML SP + an OIDC client accordingly.
-3. **Staff identity source:** does staff OIDC go **direct to iMIS**, or to a **corporate IdP**
-   (e.g. Entra/Azure AD) that iMIS federates? That changes who owns staff accounts.
+3. **Staff identity source:** **Likely answered (2026-11-29):** staff sign in with their
+   **Microsoft email**, so the staff IdP is almost certainly **Microsoft Entra ID (Azure AD)** — and
+   iMIS's "OIDC for staff" is probably iMIS *federating to Entra*. If so, WordPress points its
+   **staff OIDC client directly at Entra** (the same IdP iMIS trusts) → both apps honour one
+   Microsoft login = real staff SSO, and the WordPress role maps from an **Entra group / app role**.
+   **To confirm:** (a) WordPress talks to **Entra direct** vs **via iMIS**; (b) which Entra
+   group/app role designates staff (and any admin sub-level).
 4. **Claims:** **SAML (students) answered (2026-11-29):** the NameID is the **iMIS ID** → direct
    match. **Still open for staff OIDC:** what the token emits as the subject (iMIS ID? email?) and
    whether it carries a **staff role/group** claim to map to a WordPress role.
-5. **Logout:** is single logout (SLO) across WordPress and iMIS required, or is per-app logout
-   acceptable?
+5. ~~**Logout:** is single logout (SLO) required?~~ **Answered (2026-11-29):** single logout
+   **wanted where supported** (best-effort). Students: **SAML SLO** via the iMIS IdP, if iMIS
+   supports it. Staff: **OIDC RP-initiated / front-channel logout** via Entra's end-session endpoint.
+   Fall back to per-app logout where an SLO leg isn't available.
 6. **Future staff tools:** keep a running list of the staff functions intended to move into
    WordPress, so the role/capability model is designed once to cover them (each tool is then its
    own scoped build on top of this identity).
