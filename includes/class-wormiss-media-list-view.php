@@ -205,7 +205,10 @@ class Wormiss_Media_List_View {
 		}
 		$term_id = self::requested_category();
 		if ( $term_id > 0 ) {
-			$tax_query   = (array) $query->get( 'tax_query' );
+			// Keep an existing tax_query array; a fresh WP_Query returns '' here, so start clean otherwise
+			// (casting '' to an array would leave a junk empty-string clause that breaks the query).
+			$existing    = $query->get( 'tax_query' );
+			$tax_query   = is_array( $existing ) ? $existing : [];
 			$tax_query[] = [
 				'taxonomy'         => Wormiss_Media_Categories::TAXONOMY,
 				'field'            => 'term_id',
