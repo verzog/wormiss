@@ -67,6 +67,7 @@ class Wormiss_Plugin {
 		Wormiss_Media_Categories::init();
 		Wormiss_Media_Access::init();
 		Wormiss_Media_Bulk::init();
+		Wormiss_Media_List_Bulk::init();
 		Wormiss_Media_Migrate::init();
 		Wormiss_Media_Protected::init();
 		Wormiss_Media_Delivery::init();
