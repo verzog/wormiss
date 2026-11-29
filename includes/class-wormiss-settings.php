@@ -145,6 +145,9 @@ class Wormiss_Settings {
 			// Build a WordPress navigation menu from the imported pages, and the menu's name.
 			'page_import_menu'                => false,
 			'page_import_menu_name'           => 'iMIS site',
+			// Build a separate navigation menu per iMIS site root (block themes only), rather than one
+			// combined menu; each is named after that root's top page and matched to its root by meta.
+			'page_import_menu_per_root'       => false,
 			// Media categories: the roles that count as staff, whose uploads are not auto-filed into
 			// the reserved "End-user images" category (empty: administrators and the Wormiss Staff and
 			// Manager roles). Administrators always count as staff.
@@ -669,7 +672,7 @@ class Wormiss_Settings {
 				$clean[ $box ] = (bool) $input[ $box ];
 			}
 		}
-		foreach ( [ 'page_import_enabled', 'page_import_dry_run', 'page_import_publish', 'page_import_menu' ] as $box ) {
+		foreach ( [ 'page_import_enabled', 'page_import_dry_run', 'page_import_publish', 'page_import_menu', 'page_import_menu_per_root' ] as $box ) {
 			if ( isset( $input['page_import_section'] ) ) {
 				$clean[ $box ] = ! empty( $input[ $box ] );
 			} elseif ( array_key_exists( $box, $input ) ) {

@@ -230,6 +230,7 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 					'Alternate Name'               => 'About Us',
 					'Related Document Version Key' => self::ABOUT_CON,
 					'Parent Hierarchy Key'         => self::ROOT_H,
+					'Root Hierarchy Key'           => self::ROOT_H,
 				],
 				[ 'HierarchyKey' => self::ABOUT_H ],
 				[ 'HierarchyKey' => 'not-a-key' ],
@@ -239,6 +240,7 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 		$this->assertSame( self::ABOUT_NAV, $nodes[ self::ABOUT_H ]['version'] );
 		$this->assertSame( self::ABOUT_CON, $nodes[ self::ABOUT_H ]['content'] );
 		$this->assertSame( self::ROOT_H, $nodes[ self::ABOUT_H ]['parent'] );
+		$this->assertSame( self::ROOT_H, $nodes[ self::ABOUT_H ]['root'], 'The RootHierarchyKey column is captured.' );
 		$this->assertSame( 'About Us', $nodes[ self::ABOUT_H ]['title'] );
 	}
 
@@ -1575,6 +1577,43 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 		$this->assertSame( 2, $report['created'] );
 		$this->assertSame( 0, Wormiss_Page_Import::post_for( self::ABOUT_H ) );
 		$this->assertStringContainsString( 'Dry run', implode( ' ', $report['notes'] ) );
+	}
+
+	/**
+	 * A dry run does not persist a page's site root, even when the query now carries a RootHierarchyKey.
+	 *
+	 * @return void
+	 */
+	public function test_dry_run_does_not_stamp_root(): void {
+		// Import About once (no root column), so it exists without a stored root.
+		$this->queue_tree();
+		Wormiss_Page_Import::run();
+		$about = Wormiss_Page_Import::post_for( self::ABOUT_H );
+		$this->assertGreaterThan( 0, $about );
+		$this->assertSame( '', (string) get_post_meta( $about, Wormiss_Page_Import::META_ROOT, true ) );
+
+		// A dry run that now carries a RootHierarchyKey must not write it.
+		update_option( Wormiss_Settings::OPTION, array_merge( Wormiss_Settings::all(), [ 'page_import_dry_run' => true ] ) );
+		$this->imis->token()
+			->reply(
+				'/api/iqa',
+				200,
+				Wormiss_Fake_Imis::page(
+					[
+						[
+							'HierarchyKey'       => self::ABOUT_H,
+							'DocumentVersionKey' => self::ABOUT_NAV,
+							'AlternateName'      => 'About Us',
+							'RootHierarchyKey'   => self::ROOT_H,
+						],
+					]
+				)
+			)
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( self::ABOUT_CON, self::ROOT_H, 'About Us', '@/web/About-Us' ) )
+			->reply( '/api/Document/_Execute', 200, $this->content_doc( '<p>About us text.</p>' ) );
+		Wormiss_Page_Import::run();
+
+		$this->assertSame( '', (string) get_post_meta( $about, Wormiss_Page_Import::META_ROOT, true ), 'A dry run did not persist the site root.' );
 	}
 
 	/**

@@ -47,6 +47,9 @@ class Wormiss_Page_Menu {
 	/** On a wp_navigation post: marks the block-theme Navigation this import manages. */
 	const NAV_FLAG = '_wormiss_page_nav';
 
+	/** On a per-root Navigation: the site RootHierarchyKey it is built from ("none" for ungrouped pages). */
+	const NAV_ROOT_FLAG = '_wormiss_page_nav_root';
+
 	/** The default menu name, used when the setting is blank. */
 	const DEFAULT_NAME = 'iMIS site';
 
@@ -92,6 +95,18 @@ class Wormiss_Page_Menu {
 	public static function menu_name(): string {
 		$name = trim( (string) Wormiss_Settings::get( 'page_import_menu_name' ) );
 		return '' !== $name ? $name : self::DEFAULT_NAME;
+	}
+
+	/**
+	 * Whether to build a separate Navigation for each iMIS site root rather than one combined menu.
+	 * Only on a block theme (classic themes keep the single combined menu).
+	 *
+	 * @return bool
+	 */
+	public static function per_root(): bool {
+		return self::enabled()
+			&& (bool) Wormiss_Settings::get( 'page_import_menu_per_root' )
+			&& self::is_block_theme();
 	}
 
 	/**
@@ -335,6 +350,29 @@ class Wormiss_Page_Menu {
 				$order[]        = $hkey;
 			}
 		}
+		if ( self::per_root() ) {
+			self::build_per_root_navs( $order, $pages );
+			return;
+		}
+		$markup = self::render_tree( $order, $pages );
+		// When the items were read but none are published, clear the managed Navigation so it never
+		// shows links to pages that have left the tree (as the classic path prunes them); but do not
+		// create an empty Navigation where none exists.
+		if ( '' === $markup && ! self::block_nav_post() ) {
+			return;
+		}
+		self::save_block_nav( $markup );
+	}
+
+	/**
+	 * Render a flat, ordered list of pages as nested navigation block markup, using each page's stored
+	 * parent to nest it (only within the given set).
+	 *
+	 * @param string[]          $order Hierarchy keys in tree order (published pages only).
+	 * @param array<string,int> $pages Hierarchy key => page ID.
+	 * @return string
+	 */
+	private static function render_tree( array $order, array $pages ): string {
 		$children = [];
 		$roots    = [];
 		foreach ( $order as $hkey ) {
@@ -345,14 +383,177 @@ class Wormiss_Page_Menu {
 				$roots[] = $hkey;
 			}
 		}
-		$markup = self::render_block_items( $roots, $children, $pages );
-		// When the items were read but none are published, clear the managed Navigation so it never
-		// shows links to pages that have left the tree (as the classic path prunes them); but do not
-		// create an empty Navigation where none exists.
-		if ( '' === $markup && ! self::block_nav_post() ) {
+		return self::render_block_items( $roots, $children, $pages );
+	}
+
+	/**
+	 * Build (or update) one Navigation per iMIS site root: group the published pages by their stored
+	 * RootHierarchyKey and render each group as its own wp_navigation, nested within that group. Each
+	 * Navigation is matched to its root by meta, so renaming it in the editor does not break the sync.
+	 *
+	 * @param string[]          $order Hierarchy keys in tree order (published pages only).
+	 * @param array<string,int> $pages Hierarchy key => page ID.
+	 * @return void
+	 */
+	private static function build_per_root_navs( array $order, array $pages ): void {
+		$groups = [];
+		foreach ( $order as $hkey ) {
+			$root              = (string) get_post_meta( $pages[ $hkey ], Wormiss_Page_Import::META_ROOT, true );
+			$groups[ $root ][] = $hkey;
+		}
+		$built = [];
+		foreach ( $groups as $root => $group_keys ) {
+			if ( '' === (string) $root ) {
+				continue; // Pages with no root fall back to the single combined menu, handled below.
+			}
+			// Render within a page map limited to this root's pages, so a parent that belongs to another
+			// root is treated as absent (the page becomes a top-level entry here rather than vanishing).
+			$group_pages = array_intersect_key( $pages, array_flip( $group_keys ) );
+			$markup      = self::render_tree( $group_keys, $group_pages );
+			self::save_root_nav( (string) $root, $markup, $group_keys, $group_pages );
+			$built[] = (string) $root;
+		}
+		// Pages with no site root (e.g. the query has no RootHierarchyKey column) keep the single
+		// combined menu, exactly as without the per-root option; clear it when there are none this run.
+		if ( ! empty( $groups[''] ) ) {
+			$combined_pages = array_intersect_key( $pages, array_flip( $groups[''] ) );
+			$markup         = self::render_tree( $groups[''], $combined_pages );
+			if ( '' !== $markup || self::block_nav_post() ) {
+				self::save_block_nav( $markup );
+			}
+		} elseif ( self::block_nav_post() ) {
+			self::save_block_nav( '' );
+		}
+		// A root that lost its last published page drops out of the groups above, so empty its managed
+		// Navigation here rather than leaving stale links (including links to pages that now 404).
+		self::clear_absent_root_navs( $built );
+	}
+
+	/**
+	 * Empty the content of each per-root Navigation this import manages whose root got no published
+	 * pages this run (its root key is not in the built list). The Navigation post is kept, not deleted,
+	 * so a header still referencing it is not broken.
+	 *
+	 * @param string[] $built The root keys built this run.
+	 * @return void
+	 */
+	private static function clear_absent_root_navs( array $built ): void {
+		// phpcs:disable WordPress.DB.SlowDBQuery -- One reconcile, once per completed import.
+		$navs = get_posts(
+			[
+				'post_type'        => 'wp_navigation',
+				'post_status'      => [ 'publish', 'draft', 'pending', 'private' ],
+				'numberposts'      => -1,
+				'fields'           => 'ids',
+				'suppress_filters' => true,
+				'meta_key'         => self::NAV_ROOT_FLAG,
+			]
+		);
+		// phpcs:enable
+		foreach ( $navs as $id ) {
+			$flag = (string) get_post_meta( (int) $id, self::NAV_ROOT_FLAG, true );
+			if ( '' !== $flag && ! in_array( $flag, $built, true ) && '' !== (string) get_post( (int) $id )->post_content ) {
+				wp_update_post(
+					wp_slash(
+						[
+							'ID'           => (int) $id,
+							'post_content' => '',
+						]
+					)
+				);
+			}
+		}
+	}
+
+	/**
+	 * Store one site root's Navigation: update the existing one for this root (keeping any editor
+	 * rename) or make it, named after the root's first top-level page. Never creates an empty one.
+	 * The root is always non-empty here (ungrouped pages keep the combined menu, handled by the caller).
+	 *
+	 * @param string            $root       The site RootHierarchyKey (non-empty).
+	 * @param string            $markup     Navigation block markup for this root.
+	 * @param string[]          $group_keys The root's hierarchy keys, in order.
+	 * @param array<string,int> $pages      Hierarchy key => page ID.
+	 * @return void
+	 */
+	private static function save_root_nav( string $root, string $markup, array $group_keys, array $pages ): void {
+		$flag     = $root;
+		$existing = self::block_nav_post_for_root( $flag );
+		if ( '' === trim( $markup ) && ! $existing ) {
 			return;
 		}
-		self::save_block_nav( $markup );
+		$data = [
+			'post_type'    => 'wp_navigation',
+			'post_status'  => 'publish',
+			'post_content' => trim( $markup ),
+		];
+		if ( $existing ) {
+			$data['ID'] = $existing;
+			wp_update_post( wp_slash( $data ) );
+			return;
+		}
+		$data['post_title'] = self::root_menu_name( $root, $group_keys, $pages );
+		$id                 = wp_insert_post( wp_slash( $data ), true );
+		if ( ! is_wp_error( $id ) && $id ) {
+			update_post_meta( (int) $id, self::NAV_ROOT_FLAG, $flag );
+		}
+	}
+
+	/**
+	 * The name for a site root's Navigation: the title of its first top-level page, falling back to the
+	 * configured menu name plus a short key. Filterable so a site can set its own names.
+	 *
+	 * @param string            $root       The site RootHierarchyKey.
+	 * @param string[]          $group_keys The root's hierarchy keys, in order.
+	 * @param array<string,int> $pages      Hierarchy key => page ID.
+	 * @return string
+	 */
+	private static function root_menu_name( string $root, array $group_keys, array $pages ): string {
+		$top     = 0;
+		$top_key = '';
+		foreach ( $group_keys as $hkey ) {
+			$parent_key = (string) get_post_meta( $pages[ $hkey ], Wormiss_Page_Import::META_PARENT, true );
+			if ( '' === $parent_key || ! isset( $pages[ $parent_key ] ) ) {
+				$top     = (int) $pages[ $hkey ];
+				$top_key = $hkey;
+				break;
+			}
+		}
+		$name = $top ? trim( wp_strip_all_tags( (string) get_the_title( $top ) ) ) : '';
+		if ( '' === $name ) {
+			$name = self::menu_name() . ( '' !== $root ? ' ' . substr( $root, 0, 8 ) : '' );
+		}
+		/**
+		 * The name of the Navigation built for one iMIS site root.
+		 *
+		 * @param string $name    The derived name.
+		 * @param string $root    The site RootHierarchyKey.
+		 * @param int    $top_page The root's first top-level page ID (0 if none).
+		 */
+		return (string) apply_filters( 'wormiss_page_menu_root_name', $name, $root, $top );
+	}
+
+	/**
+	 * The wp_navigation this import manages for a given site root flag, or 0.
+	 *
+	 * @param string $flag The NAV_ROOT_FLAG value (a RootHierarchyKey, or "none").
+	 * @return int
+	 */
+	private static function block_nav_post_for_root( string $flag ): int {
+		// phpcs:disable WordPress.DB.SlowDBQuery -- One lookup per root, once per completed import.
+		$found = get_posts(
+			[
+				'post_type'        => 'wp_navigation',
+				'post_status'      => [ 'publish', 'draft', 'pending', 'private' ],
+				'numberposts'      => 1,
+				'fields'           => 'ids',
+				'suppress_filters' => true,
+				'meta_key'         => self::NAV_ROOT_FLAG,
+				'meta_value'       => $flag,
+			]
+		);
+		// phpcs:enable
+		return $found ? (int) $found[0] : 0;
 	}
 
 	/**
