@@ -61,6 +61,28 @@ cleanup) with sensible next-run times. Without WP-CLI, just watch the plugin: on
 has run while the site is behind SSO, the **"overdue"** warning on Wormiss → Settings →
 Doctors clears and the wormiss audit log shows the sync.
 
+## Troubleshooting: "missing the MySQL extension" when cron runs on the CLI
+
+If `wp-cron.php` (or WP-CLI) run from the command line prints *"Your PHP installation
+appears to be missing the MySQL extension which is required by WordPress"*, or a startup
+warning *"Unable to load dynamic library 'mysqli.so' … undefined symbol:
+mysqlnd_global_stats"*, the command-line PHP is missing the MySQL driver even though the
+website itself works. On Debian/YunoHost, PHP extensions are enabled per SAPI, so `mysqli`
+can be on for FPM (the web) yet off for the CLI — and the system cron in step 2 runs on the
+CLI.
+
+Enable it for the CLI, as root, using the site's PHP version (SCCA runs 8.5):
+
+```
+phpenmod -v 8.5 -s cli mysqlnd mysqli
+php8.5 -m | grep mysqli   # should print: mysqli
+```
+
+Enable **both** `mysqlnd` and `mysqli`: `mysqlnd` must load first (it is `; priority=10`
+against mysqli's `20`), and the "undefined symbol: mysqlnd_global_stats" error is exactly
+`mysqli` loading before it. Like the rest of this runbook, this is server configuration, not
+plugin code, so it is applied on the server and is not shipped in the plugin.
+
 ## Notes
 
 - **Alternative:** whitelisting `/wp-cron.php` for the SSOwat `visitors` permission would
