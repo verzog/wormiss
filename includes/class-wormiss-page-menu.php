@@ -430,9 +430,10 @@ class Wormiss_Page_Menu {
 	}
 
 	/**
-	 * Empty the content of each per-root Navigation this import manages whose root got no published
-	 * pages this run (its root key is not in the built list). The Navigation post is kept, not deleted,
-	 * so a header still referencing it is not broken.
+	 * Reconcile each per-root Navigation this import manages whose root got no published pages this run
+	 * (its root key is not in the built list). By default such a stale menu is trashed, so it leaves the
+	 * site's Navigation list; the wormiss_page_menu_trash_stale filter can instead keep it but empty it,
+	 * for a site whose header still references it. Trashing is recoverable from Trash.
 	 *
 	 * @param string[] $built The root keys built this run.
 	 * @return void
@@ -450,13 +451,26 @@ class Wormiss_Page_Menu {
 			]
 		);
 		// phpcs:enable
+		/**
+		 * Whether a per-root Navigation whose root got no published pages this run is trashed (true, the
+		 * default) or kept but emptied (false). Keep it if a header links to the menu by its ID.
+		 *
+		 * @param bool $trash Trash a stale per-root Navigation.
+		 */
+		$trash = (bool) apply_filters( 'wormiss_page_menu_trash_stale', true );
 		foreach ( $navs as $id ) {
-			$flag = (string) get_post_meta( (int) $id, self::NAV_ROOT_FLAG, true );
-			if ( '' !== $flag && ! in_array( $flag, $built, true ) && '' !== (string) get_post( (int) $id )->post_content ) {
+			$id   = (int) $id;
+			$flag = (string) get_post_meta( $id, self::NAV_ROOT_FLAG, true );
+			if ( '' === $flag || in_array( $flag, $built, true ) ) {
+				continue;
+			}
+			if ( $trash ) {
+				wp_trash_post( $id );
+			} elseif ( '' !== (string) get_post( $id )->post_content ) {
 				wp_update_post(
 					wp_slash(
 						[
-							'ID'           => (int) $id,
+							'ID'           => $id,
 							'post_content' => '',
 						]
 					)
@@ -466,9 +480,10 @@ class Wormiss_Page_Menu {
 	}
 
 	/**
-	 * Store one site root's Navigation: update the existing one for this root (keeping any editor
-	 * rename) or make it, named after the root's first top-level page. Never creates an empty one.
-	 * The root is always non-empty here (ungrouped pages keep the combined menu, handled by the caller).
+	 * Store one site root's Navigation: update the existing one for this root (folding in any accidental
+	 * duplicate, keeping a real name but healing a placeholder one) or make it, named after the root's
+	 * first real top-level page. Never creates an empty one. The root is always non-empty here (ungrouped
+	 * pages keep the combined menu, handled by the caller).
 	 *
 	 * @param string            $root       The site RootHierarchyKey (non-empty).
 	 * @param string            $markup     Navigation block markup for this root.
@@ -478,7 +493,29 @@ class Wormiss_Page_Menu {
 	 */
 	private static function save_root_nav( string $root, string $markup, array $group_keys, array $pages ): void {
 		$flag     = $root;
-		$existing = self::block_nav_post_for_root( $flag );
+		$managed  = self::block_navs_for_root( $flag );
+		$existing = $managed ? (int) array_shift( $managed ) : 0;
+		// Fold any accidental duplicates for this root (e.g. made before a match was recorded) into the
+		// one we keep, so a re-run never leaves two menus for the same section. Honour the same opt-out
+		// as a stale menu (wormiss_page_menu_trash_stale): when trashing is off, empty the duplicate but
+		// keep the post, so a header still referencing it resolves to an empty menu, not a dead reference.
+		if ( $managed ) {
+			$trash = (bool) apply_filters( 'wormiss_page_menu_trash_stale', true );
+			foreach ( $managed as $dupe ) {
+				if ( $trash ) {
+					wp_trash_post( (int) $dupe );
+				} else {
+					wp_update_post(
+						wp_slash(
+							[
+								'ID'           => (int) $dupe,
+								'post_content' => '',
+							]
+						)
+					);
+				}
+			}
+		}
 		if ( '' === trim( $markup ) && ! $existing ) {
 			return;
 		}
@@ -489,6 +526,11 @@ class Wormiss_Page_Menu {
 		];
 		if ( $existing ) {
 			$data['ID'] = $existing;
+			// Refresh a placeholder name ("~") an earlier run left behind, but keep a real name (an
+			// editor's rename, or a good name set before).
+			if ( self::is_blank_name( (string) get_the_title( $existing ) ) ) {
+				$data['post_title'] = self::root_menu_name( $root, $group_keys, $pages );
+			}
 			wp_update_post( wp_slash( $data ) );
 			return;
 		}
@@ -509,18 +551,21 @@ class Wormiss_Page_Menu {
 	 * @return string
 	 */
 	private static function root_menu_name( string $root, array $group_keys, array $pages ): string {
-		$top     = 0;
-		$top_key = '';
+		// Name the menu after the root's first top-level page that has a real title, skipping iMIS root
+		// placeholders (a node titled "~", or punctuation only) that would otherwise name a menu "~".
+		$top = 0;
 		foreach ( $group_keys as $hkey ) {
 			$parent_key = (string) get_post_meta( $pages[ $hkey ], Wormiss_Page_Import::META_PARENT, true );
-			if ( '' === $parent_key || ! isset( $pages[ $parent_key ] ) ) {
-				$top     = (int) $pages[ $hkey ];
-				$top_key = $hkey;
+			if ( '' !== $parent_key && isset( $pages[ $parent_key ] ) ) {
+				continue;
+			}
+			if ( ! self::is_blank_name( (string) get_the_title( (int) $pages[ $hkey ] ) ) ) {
+				$top = (int) $pages[ $hkey ];
 				break;
 			}
 		}
 		$name = $top ? trim( wp_strip_all_tags( (string) get_the_title( $top ) ) ) : '';
-		if ( '' === $name ) {
+		if ( self::is_blank_name( $name ) ) {
 			$name = self::menu_name() . ( '' !== $root ? ' ' . substr( $root, 0, 8 ) : '' );
 		}
 		/**
@@ -534,18 +579,33 @@ class Wormiss_Page_Menu {
 	}
 
 	/**
-	 * The wp_navigation this import manages for a given site root flag, or 0.
+	 * Whether a candidate menu name is blank or only an iMIS placeholder: empty, or carrying no letter
+	 * or digit at all (so "~", "~/", "-" and "" all count as blank, while "SCCA Home" does not).
+	 *
+	 * @param string $name A candidate name.
+	 * @return bool
+	 */
+	private static function is_blank_name( string $name ): bool {
+		$name = trim( wp_strip_all_tags( $name ) );
+		return '' === $name || 1 !== preg_match( '/[\p{L}\p{N}]/u', $name );
+	}
+
+	/**
+	 * Every wp_navigation this import manages for a given site root flag, oldest first, so the caller
+	 * can keep the first and fold any accidental duplicates into it.
 	 *
 	 * @param string $flag The NAV_ROOT_FLAG value (a RootHierarchyKey, or "none").
-	 * @return int
+	 * @return int[]
 	 */
-	private static function block_nav_post_for_root( string $flag ): int {
+	private static function block_navs_for_root( string $flag ): array {
 		// phpcs:disable WordPress.DB.SlowDBQuery -- One lookup per root, once per completed import.
 		$found = get_posts(
 			[
 				'post_type'        => 'wp_navigation',
 				'post_status'      => [ 'publish', 'draft', 'pending', 'private' ],
-				'numberposts'      => 1,
+				'numberposts'      => -1,
+				'orderby'          => 'ID',
+				'order'            => 'ASC',
 				'fields'           => 'ids',
 				'suppress_filters' => true,
 				'meta_key'         => self::NAV_ROOT_FLAG,
@@ -553,7 +613,7 @@ class Wormiss_Page_Menu {
 			]
 		);
 		// phpcs:enable
-		return $found ? (int) $found[0] : 0;
+		return array_map( 'intval', $found );
 	}
 
 	/**

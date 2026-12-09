@@ -425,8 +425,8 @@ class Test_Wormiss_Page_Menu extends Wormiss_Test_Case {
 	}
 
 	/**
-	 * A root that loses its last published page has its Navigation emptied (but kept), rather than left
-	 * showing stale links.
+	 * A root that loses its last published page has its Navigation removed (trashed, so recoverable), so
+	 * it no longer clutters the site's Navigation list, while the surviving root's menu is untouched.
 	 *
 	 * @return void
 	 */
@@ -437,15 +437,154 @@ class Test_Wormiss_Page_Menu extends Wormiss_Test_Case {
 		update_post_meta( $scca, Wormiss_Page_Import::META_ROOT, 'root-scca' );
 		update_post_meta( $sys, Wormiss_Page_Import::META_ROOT, 'root-sys' );
 		$this->build( [ 'a', 'c' ] );
-		$this->assertStringContainsString( '"id":' . $sys, (string) $this->block_nav_for_root( 'root-sys' )->post_content );
+		$sys_nav = $this->block_nav_for_root( 'root-sys' );
+		$this->assertInstanceOf( WP_Post::class, $sys_nav );
+		$sys_nav_id = $sys_nav->ID;
+		$this->assertStringContainsString( '"id":' . $sys, (string) $sys_nav->post_content );
 
 		wp_delete_post( $sys, true );
 		$this->build( [ 'a' ] );
 
-		$sys_nav = $this->block_nav_for_root( 'root-sys' );
-		$this->assertInstanceOf( WP_Post::class, $sys_nav, 'The Navigation post is kept, not deleted.' );
-		$this->assertSame( '', (string) $sys_nav->post_content, 'The vanished root\'s menu is emptied.' );
+		$this->assertNull( $this->block_nav_for_root( 'root-sys' ), 'The vanished root\'s menu is removed from the Navigation list.' );
+		$this->assertSame( 'trash', get_post_status( $sys_nav_id ), 'It is trashed (recoverable), not permanently deleted.' );
 		$this->assertStringContainsString( '"id":' . $scca, (string) $this->block_nav_for_root( 'root-scca' )->post_content );
+	}
+
+	/**
+	 * A root whose first top-level page is an iMIS placeholder (titled "~") is named after the next real
+	 * top-level page, never "~".
+	 *
+	 * @return void
+	 */
+	public function test_per_root_name_skips_placeholder(): void {
+		$this->enable_per_root();
+		$ph   = $this->page( 'a', '', '~' );
+		$real = $this->page( 'b', '', 'About Us' );
+		update_post_meta( $ph, Wormiss_Page_Import::META_ROOT, 'root-x' );
+		update_post_meta( $real, Wormiss_Page_Import::META_ROOT, 'root-x' );
+		$this->build( [ 'a', 'b' ] );
+
+		$nav = $this->block_nav_for_root( 'root-x' );
+		$this->assertInstanceOf( WP_Post::class, $nav );
+		$this->assertSame( 'About Us', $nav->post_title, 'A "~" placeholder never names the menu; the first real title does.' );
+	}
+
+	/**
+	 * When a root has only placeholder pages, the menu takes the configured fallback name, not "~".
+	 *
+	 * @return void
+	 */
+	public function test_per_root_name_falls_back_when_all_placeholders(): void {
+		$this->enable_per_root();
+		$ph = $this->page( 'a', '', '~' );
+		update_post_meta( $ph, Wormiss_Page_Import::META_ROOT, 'root-y' );
+		$this->build( [ 'a' ] );
+
+		$nav = $this->block_nav_for_root( 'root-y' );
+		$this->assertInstanceOf( WP_Post::class, $nav );
+		$this->assertStringNotContainsString( '~', $nav->post_title, 'The fallback name carries no placeholder.' );
+		$this->assertNotSame( '', trim( $nav->post_title ), 'The fallback name is not empty.' );
+	}
+
+	/**
+	 * An existing per-root Navigation left with a placeholder name by an earlier run has its name healed
+	 * on the next build (while a genuine editor rename, tested elsewhere, is kept).
+	 *
+	 * @return void
+	 */
+	public function test_per_root_refreshes_a_placeholder_name(): void {
+		$this->enable_per_root();
+		$scca = $this->page( 'a', '', 'SCCA Home' );
+		update_post_meta( $scca, Wormiss_Page_Import::META_ROOT, 'root-scca' );
+		$this->build( [ 'a' ] );
+
+		$nav = $this->block_nav_for_root( 'root-scca' );
+		$this->assertInstanceOf( WP_Post::class, $nav );
+		wp_update_post(
+			[
+				'ID'         => $nav->ID,
+				'post_title' => '~',
+			]
+		);
+
+		$this->build( [ 'a' ] );
+		$again = $this->block_nav_for_root( 'root-scca' );
+		$this->assertSame( $nav->ID, $again->ID, 'The same Navigation is updated, not duplicated.' );
+		$this->assertSame( 'SCCA Home', get_post( $again->ID )->post_title, 'A placeholder name is healed.' );
+	}
+
+	/**
+	 * Two managed Navigations that share one root flag (from an earlier glitch) are folded into a single
+	 * one on the next build, so the site is not left with duplicate menus for one section.
+	 *
+	 * @return void
+	 */
+	public function test_per_root_collapses_duplicate_navs(): void {
+		$this->enable_per_root();
+		$scca = $this->page( 'a', '', 'SCCA Home' );
+		update_post_meta( $scca, Wormiss_Page_Import::META_ROOT, 'root-scca' );
+		foreach ( [ 'dupe one', 'dupe two' ] as $title ) {
+			$dupe = wp_insert_post(
+				[
+					'post_type'    => 'wp_navigation',
+					'post_status'  => 'publish',
+					'post_title'   => $title,
+					'post_content' => '',
+				]
+			);
+			update_post_meta( (int) $dupe, Wormiss_Page_Menu::NAV_ROOT_FLAG, 'root-scca' );
+		}
+
+		$this->build( [ 'a' ] );
+
+		// phpcs:disable WordPress.DB.SlowDBQuery -- Test assertion.
+		$live = get_posts(
+			[
+				'post_type'        => 'wp_navigation',
+				'post_status'      => [ 'publish', 'draft', 'pending', 'private' ],
+				'numberposts'      => -1,
+				'fields'           => 'ids',
+				'suppress_filters' => true,
+				'meta_key'         => Wormiss_Page_Menu::NAV_ROOT_FLAG,
+				'meta_value'       => 'root-scca',
+			]
+		);
+		// phpcs:enable
+		$this->assertCount( 1, $live, 'Duplicate per-root menus are folded into one.' );
+	}
+
+	/**
+	 * With the trash opt-out on, folding duplicates keeps the surplus menus (emptied) rather than
+	 * trashing them, so a header still referencing one resolves to an empty menu, not a dead reference.
+	 *
+	 * @return void
+	 */
+	public function test_per_root_collapse_honours_trash_opt_out(): void {
+		$this->enable_per_root();
+		add_filter( 'wormiss_page_menu_trash_stale', '__return_false' );
+		$scca = $this->page( 'a', '', 'SCCA Home' );
+		update_post_meta( $scca, Wormiss_Page_Import::META_ROOT, 'root-scca' );
+		$ids = [];
+		foreach ( [ 'dupe one', 'dupe two' ] as $title ) {
+			$dupe = wp_insert_post(
+				[
+					'post_type'    => 'wp_navigation',
+					'post_status'  => 'publish',
+					'post_title'   => $title,
+					'post_content' => '<!-- wp:navigation-link {"label":"old"} /-->',
+				]
+			);
+			update_post_meta( (int) $dupe, Wormiss_Page_Menu::NAV_ROOT_FLAG, 'root-scca' );
+			$ids[] = (int) $dupe;
+		}
+
+		$this->build( [ 'a' ] );
+		remove_filter( 'wormiss_page_menu_trash_stale', '__return_false' );
+
+		$surplus = get_post( $ids[1] );
+		$this->assertInstanceOf( WP_Post::class, $surplus );
+		$this->assertNotSame( 'trash', $surplus->post_status, 'With the opt-out, a surplus duplicate is kept, not trashed.' );
+		$this->assertSame( '', (string) $surplus->post_content, 'The kept duplicate is emptied so it shows no stale links.' );
 	}
 
 	/**
