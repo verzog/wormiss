@@ -291,7 +291,11 @@ class Wormiss_Content_Check {
 		}
 		if ( ! self::is_utf8( $bytes ) ) {
 			if ( ! $cut ) {
-				return '';
+				// For the whole text (the import path), content pasted from Word is often Windows-1252
+				// (smart quotes, en/em dashes) rather than UTF-8; transcode it so the page imports
+				// instead of being dropped. If even that is not text, report nothing, as before.
+				$recoded = self::to_utf8( $bytes );
+				return '' !== $recoded && self::is_utf8( $recoded ) ? $recoded : '';
 			}
 			return sprintf(
 				/* translators: %d: number of bytes. */
@@ -331,6 +335,25 @@ class Wormiss_Content_Check {
 			return false === $converted ? $bytes : $converted;
 		}
 		return $bytes;
+	}
+
+	/**
+	 * Non-UTF-8 bytes transcoded to UTF-8 as Windows-1252 (iMIS content pasted from Word uses it for
+	 * smart quotes and dashes), using iconv. Returns the bytes unchanged where iconv is unavailable, so
+	 * the caller can still report them as not text.
+	 *
+	 * @param string $bytes Bytes that are not valid UTF-8.
+	 * @return string UTF-8 bytes, or the input unchanged where iconv is unavailable.
+	 */
+	private static function to_utf8( string $bytes ): string {
+		if ( ! function_exists( 'iconv' ) ) {
+			return $bytes;
+		}
+		// //IGNORE drops any byte not valid in Windows-1252, so one stray byte cannot fail the whole
+		// conversion.
+		// phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A conversion failure is an answer.
+		$converted = @iconv( 'WINDOWS-1252', 'UTF-8//IGNORE', $bytes );
+		return false === $converted ? $bytes : $converted;
 	}
 
 	/**

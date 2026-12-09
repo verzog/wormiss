@@ -663,6 +663,11 @@ class Wormiss_News_Import {
 		$xml      = self::clean_xml( $xml );
 		$dom      = new DOMDocument();
 		$previous = libxml_use_internal_errors( true );
+		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM property.
+		// Recover from a malformed document rather than drop the whole page (so a single stray tag or
+		// entity the cleaner missed costs at most the part it sits in, not every page).
+		$dom->recover = true;
+		// phpcs:enable
 		// No network, no entity expansion beyond the document's own.
 		$loaded = $dom->loadXML( $xml, LIBXML_NONET );
 		libxml_clear_errors();
@@ -722,7 +727,9 @@ class Wormiss_News_Import {
 		$xml      = self::clean_xml( $xml );
 		$dom      = new DOMDocument();
 		$previous = libxml_use_internal_errors( true );
-		$loaded   = $dom->loadXML( $xml, LIBXML_NONET );
+		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM property.
+		$dom->recover = true; // Recover from a malformed document rather than drop the whole page.
+		$loaded       = $dom->loadXML( $xml, LIBXML_NONET );
 		libxml_clear_errors();
 		libxml_use_internal_errors( $previous );
 		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM property.
@@ -765,7 +772,16 @@ class Wormiss_News_Import {
 			$xml
 		);
 		// Raw control bytes, keeping tab (0x09), newline (0x0A) and carriage return (0x0D).
-		return (string) preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $xml );
+		$xml = (string) preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $xml );
+		// A bare "&" that does not begin a valid XML entity (as iMIS stores when content such as
+		// "Skin & Cancer" was never escaped) makes DOMDocument reject the whole document. Escape it to
+		// "&amp;" so the page still loads; real entities (&amp; &lt; &gt; &quot; &apos; and numeric
+		// references, including the double-escaped &amp;nbsp; inside content bodies) are left untouched.
+		return (string) preg_replace(
+			'/&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);)/',
+			'&amp;',
+			$xml
+		);
 	}
 
 	/**

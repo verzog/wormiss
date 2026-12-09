@@ -231,6 +231,44 @@ class Test_Wormiss_News_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A bare "&" in the document (iMIS stored content such as "Skin & Cancer" without escaping it) must
+	 * not make the whole page unreadable: parse() escapes it and still returns the content.
+	 *
+	 * @return void
+	 */
+	public function test_parse_recovers_from_bare_ampersand(): void {
+		$xml = str_replace(
+			'</Content>',
+			'<MetaKeywords>Skin & Cancer</MetaKeywords></Content>',
+			$this->page()
+		);
+		// Sanity check: the raw document (before escaping) does not load.
+		$dom      = new DOMDocument();
+		$previous = libxml_use_internal_errors( true );
+		$this->assertFalse( $dom->loadXML( $xml, LIBXML_NONET ) );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous );
+		// parse() escapes the bare "&" and still reads the page.
+		$content = Wormiss_News_Import::parse( $xml );
+		$this->assertNotNull( $content );
+		$html = implode( '', array_column( $content['items'], 'html' ) );
+		$this->assertStringContainsString( 'Full article text.', $html );
+	}
+
+	/**
+	 * A valid entity already in the document (the double-escaped &amp;nbsp; in a content body) is not
+	 * touched by the bare-"&" escaping, so content still parses unchanged.
+	 *
+	 * @return void
+	 */
+	public function test_parse_leaves_real_entities_untouched(): void {
+		$content = Wormiss_News_Import::parse( $this->page( '<p>A &amp; B</p>' ) );
+		$this->assertNotNull( $content );
+		$html = implode( '', array_column( $content['items'], 'html' ) );
+		$this->assertStringContainsString( 'A &amp; B', $html, 'An escaped ampersand round-trips as one ampersand.' );
+	}
+
+	/**
 	 * A title heading with an ampersand (escaped in iMIS) is still recognised as the title.
 	 *
 	 * @return void
