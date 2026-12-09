@@ -231,6 +231,87 @@ class Test_Wormiss_News_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A bare "&" in the document (iMIS stored content such as "Skin & Cancer" without escaping it) must
+	 * not make the whole page unreadable: parse() escapes it and still returns the content.
+	 *
+	 * @return void
+	 */
+	public function test_parse_recovers_from_bare_ampersand(): void {
+		$xml = str_replace(
+			'</Content>',
+			'<MetaKeywords>Skin & Cancer</MetaKeywords></Content>',
+			$this->page()
+		);
+		// Sanity check: the raw document (before escaping) does not load.
+		$dom      = new DOMDocument();
+		$previous = libxml_use_internal_errors( true );
+		$this->assertFalse( $dom->loadXML( $xml, LIBXML_NONET ) );
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous );
+		// parse() escapes the bare "&" and still reads the page.
+		$content = Wormiss_News_Import::parse( $xml );
+		$this->assertNotNull( $content );
+		$html = implode( '', array_column( $content['items'], 'html' ) );
+		$this->assertStringContainsString( 'Full article text.', $html );
+	}
+
+	/**
+	 * A valid entity already in the document (the double-escaped &amp;nbsp; in a content body) is not
+	 * touched by the bare-"&" escaping, so content still parses unchanged.
+	 *
+	 * @return void
+	 */
+	public function test_parse_leaves_real_entities_untouched(): void {
+		$content = Wormiss_News_Import::parse( $this->page( '<p>A &amp; B</p>' ) );
+		$this->assertNotNull( $content );
+		$html = implode( '', array_column( $content['items'], 'html' ) );
+		$this->assertStringContainsString( 'A &amp; B', $html, 'An escaped ampersand round-trips as one ampersand.' );
+	}
+
+	/**
+	 * A literal "&" inside a CDATA section (legal there, e.g. a URL's query string) is not escaped, so a
+	 * value such as a fallback image URL keeps its query parameters intact.
+	 *
+	 * @return void
+	 */
+	public function test_parse_leaves_ampersand_in_cdata(): void {
+		$xml     = str_replace(
+			'<MetaImagePath>~/images/meta.png</MetaImagePath>',
+			'<MetaImagePath><![CDATA[/image.ashx?id=42&width=640]]></MetaImagePath>',
+			$this->page()
+		);
+		$content = Wormiss_News_Import::parse( $xml );
+		$this->assertNotNull( $content );
+		$this->assertSame( '/image.ashx?id=42&width=640', $content['image'], 'The CDATA ampersand is preserved.' );
+	}
+
+	/**
+	 * A genuinely malformed document (a members-only page missing its </ContentItems> close tag) is
+	 * still rejected, returning null, rather than being partially recovered with its members-only flag
+	 * lost, which would publish restricted content.
+	 *
+	 * @return void
+	 */
+	public function test_parse_rejects_malformed_document(): void {
+		$xml = str_replace( '</ContentItems>', '', $this->page( '<p>Secret.</p>', true ) );
+		$this->assertNull( Wormiss_News_Import::parse( $xml ), 'A malformed page is rejected, not half-read.' );
+	}
+
+	/**
+	 * A document whose prolog declares a non-UTF-8 encoding but whose bytes are already UTF-8 (as after
+	 * decode_blob transcodes Windows-1252) is read with its punctuation intact, not re-mangled.
+	 *
+	 * @return void
+	 */
+	public function test_parse_ignores_stale_encoding_declaration(): void {
+		$xml     = '<?xml version="1.0" encoding="windows-1252"?>' . $this->page( '<p>Don' . "\u{2019}" . 't</p>' );
+		$content = Wormiss_News_Import::parse( $xml );
+		$this->assertNotNull( $content );
+		$html = implode( '', array_column( $content['items'], 'html' ) );
+		$this->assertStringContainsString( 'Don' . "\u{2019}" . 't', $html, 'The smart quote is read as UTF-8, not re-mangled.' );
+	}
+
+	/**
 	 * A title heading with an ampersand (escaped in iMIS) is still recognised as the title.
 	 *
 	 * @return void

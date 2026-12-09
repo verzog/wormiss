@@ -132,6 +132,26 @@ class Test_Wormiss_Content_Check extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * Content stored as Windows-1252 (a smart quote pasted from Word, not valid UTF-8) is transcoded to
+	 * UTF-8 on the import path rather than dropped, so the page still imports. The display path (cut)
+	 * keeps reporting non-text bytes as before.
+	 *
+	 * @return void
+	 */
+	public function test_decode_blob_transcodes_windows_1252(): void {
+		// "Don’t" with a Windows-1252 right single quote (0x92), which on its own is not valid UTF-8.
+		$bytes = 'Don' . chr( 0x92 ) . 't';
+		$this->assertFalse( mb_check_encoding( $bytes, 'UTF-8' ), 'The raw bytes are not valid UTF-8.' );
+		// phpcs:disable WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode -- Test data as iMIS sends it.
+		$whole = Wormiss_Content_Check::decode_blob( base64_encode( $bytes ), false );
+		$shown = Wormiss_Content_Check::decode_blob( base64_encode( $bytes ) );
+		// phpcs:enable
+		$this->assertSame( 'Don' . "\u{2019}" . 't', $whole, 'The smart quote is recovered as UTF-8 content.' );
+		$this->assertTrue( mb_check_encoding( $whole, 'UTF-8' ) );
+		$this->assertStringContainsString( 'not text', $shown, 'The display path still reports non-text bytes.' );
+	}
+
+	/**
 	 * Long replies are cut.
 	 *
 	 * @return void

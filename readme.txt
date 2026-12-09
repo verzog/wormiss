@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.84.0
+Stable tag: 0.85.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.85.0 =
+* Page and news import: pages that were being skipped with "its iMIS page content could not be read" now import. Two causes are fixed. A page whose content held a bare "&" (for example "Skin & Cancer" that iMIS never escaped) made the whole page fail to load; the importer now escapes a stray "&" so the page loads rather than being dropped. And content pasted from Word with a smart quote or long dash (stored as Windows-1252 rather than UTF-8) was treated as "not text" and dropped; it is now converted to UTF-8 so the page imports with its punctuation intact. Content that genuinely is not text is still reported as before.
 
 = 0.84.0 =
 * Page import ("A menu per site root"): fixes the per-site menus so a re-import no longer piles up extra or oddly named navigation menus. A menu is now named after the first real page of its site, skipping iMIS root placeholders (a node titled "~"), so menus are no longer called "~"; a menu an earlier import had already named "~" is given a proper name on the next import, while a name you set yourself in the Site Editor is still kept. If two menus ended up pointing at the same site, they are folded back into one. A site whose pages are all gone from the import now has its menu moved to Trash (recoverable) instead of being left behind empty; a site that links to such a menu from its header can keep the old behaviour with the new wormiss_page_menu_trash_stale filter.
