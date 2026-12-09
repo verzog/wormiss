@@ -496,9 +496,25 @@ class Wormiss_Page_Menu {
 		$managed  = self::block_navs_for_root( $flag );
 		$existing = $managed ? (int) array_shift( $managed ) : 0;
 		// Fold any accidental duplicates for this root (e.g. made before a match was recorded) into the
-		// one we keep, so a re-run never leaves two menus for the same section.
-		foreach ( $managed as $dupe ) {
-			wp_trash_post( (int) $dupe );
+		// one we keep, so a re-run never leaves two menus for the same section. Honour the same opt-out
+		// as a stale menu (wormiss_page_menu_trash_stale): when trashing is off, empty the duplicate but
+		// keep the post, so a header still referencing it resolves to an empty menu, not a dead reference.
+		if ( $managed ) {
+			$trash = (bool) apply_filters( 'wormiss_page_menu_trash_stale', true );
+			foreach ( $managed as $dupe ) {
+				if ( $trash ) {
+					wp_trash_post( (int) $dupe );
+				} else {
+					wp_update_post(
+						wp_slash(
+							[
+								'ID'           => (int) $dupe,
+								'post_content' => '',
+							]
+						)
+					);
+				}
+			}
 		}
 		if ( '' === trim( $markup ) && ! $existing ) {
 			return;

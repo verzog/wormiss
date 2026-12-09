@@ -554,6 +554,40 @@ class Test_Wormiss_Page_Menu extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * With the trash opt-out on, folding duplicates keeps the surplus menus (emptied) rather than
+	 * trashing them, so a header still referencing one resolves to an empty menu, not a dead reference.
+	 *
+	 * @return void
+	 */
+	public function test_per_root_collapse_honours_trash_opt_out(): void {
+		$this->enable_per_root();
+		add_filter( 'wormiss_page_menu_trash_stale', '__return_false' );
+		$scca = $this->page( 'a', '', 'SCCA Home' );
+		update_post_meta( $scca, Wormiss_Page_Import::META_ROOT, 'root-scca' );
+		$ids = [];
+		foreach ( [ 'dupe one', 'dupe two' ] as $title ) {
+			$dupe = wp_insert_post(
+				[
+					'post_type'    => 'wp_navigation',
+					'post_status'  => 'publish',
+					'post_title'   => $title,
+					'post_content' => '<!-- wp:navigation-link {"label":"old"} /-->',
+				]
+			);
+			update_post_meta( (int) $dupe, Wormiss_Page_Menu::NAV_ROOT_FLAG, 'root-scca' );
+			$ids[] = (int) $dupe;
+		}
+
+		$this->build( [ 'a' ] );
+		remove_filter( 'wormiss_page_menu_trash_stale', '__return_false' );
+
+		$surplus = get_post( $ids[1] );
+		$this->assertInstanceOf( WP_Post::class, $surplus );
+		$this->assertNotSame( 'trash', $surplus->post_status, 'With the opt-out, a surplus duplicate is kept, not trashed.' );
+		$this->assertSame( '', (string) $surplus->post_content, 'The kept duplicate is emptied so it shows no stale links.' );
+	}
+
+	/**
 	 * A page whose stored parent belongs to another root still appears (as a top-level entry) in its
 	 * own root's Navigation, rather than vanishing.
 	 *
