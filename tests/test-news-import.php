@@ -269,6 +269,49 @@ class Test_Wormiss_News_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A literal "&" inside a CDATA section (legal there, e.g. a URL's query string) is not escaped, so a
+	 * value such as a fallback image URL keeps its query parameters intact.
+	 *
+	 * @return void
+	 */
+	public function test_parse_leaves_ampersand_in_cdata(): void {
+		$xml     = str_replace(
+			'<MetaImagePath>~/images/meta.png</MetaImagePath>',
+			'<MetaImagePath><![CDATA[/image.ashx?id=42&width=640]]></MetaImagePath>',
+			$this->page()
+		);
+		$content = Wormiss_News_Import::parse( $xml );
+		$this->assertNotNull( $content );
+		$this->assertSame( '/image.ashx?id=42&width=640', $content['image'], 'The CDATA ampersand is preserved.' );
+	}
+
+	/**
+	 * A genuinely malformed document (a members-only page missing its </ContentItems> close tag) is
+	 * still rejected, returning null, rather than being partially recovered with its members-only flag
+	 * lost, which would publish restricted content.
+	 *
+	 * @return void
+	 */
+	public function test_parse_rejects_malformed_document(): void {
+		$xml = str_replace( '</ContentItems>', '', $this->page( '<p>Secret.</p>', true ) );
+		$this->assertNull( Wormiss_News_Import::parse( $xml ), 'A malformed page is rejected, not half-read.' );
+	}
+
+	/**
+	 * A document whose prolog declares a non-UTF-8 encoding but whose bytes are already UTF-8 (as after
+	 * decode_blob transcodes Windows-1252) is read with its punctuation intact, not re-mangled.
+	 *
+	 * @return void
+	 */
+	public function test_parse_ignores_stale_encoding_declaration(): void {
+		$xml     = '<?xml version="1.0" encoding="windows-1252"?>' . $this->page( '<p>Don' . "\u{2019}" . 't</p>' );
+		$content = Wormiss_News_Import::parse( $xml );
+		$this->assertNotNull( $content );
+		$html = implode( '', array_column( $content['items'], 'html' ) );
+		$this->assertStringContainsString( 'Don' . "\u{2019}" . 't', $html, 'The smart quote is read as UTF-8, not re-mangled.' );
+	}
+
+	/**
 	 * A title heading with an ampersand (escaped in iMIS) is still recognised as the title.
 	 *
 	 * @return void

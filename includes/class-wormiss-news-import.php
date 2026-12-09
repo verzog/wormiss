@@ -663,12 +663,10 @@ class Wormiss_News_Import {
 		$xml      = self::clean_xml( $xml );
 		$dom      = new DOMDocument();
 		$previous = libxml_use_internal_errors( true );
-		// phpcs:disable WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM property.
-		// Recover from a malformed document rather than drop the whole page (so a single stray tag or
-		// entity the cleaner missed costs at most the part it sits in, not every page).
-		$dom->recover = true;
-		// phpcs:enable
-		// No network, no entity expansion beyond the document's own.
+		// No network, no entity expansion beyond the document's own. A genuinely malformed document is
+		// still rejected (returning null, leaving the existing post unchanged): recovering a partial tree
+		// could, for example, misplace a members-only flag and publish restricted content. clean_xml
+		// repairs the known, safe case (a stray "&") so well-formed pages are not lost to it.
 		$loaded = $dom->loadXML( $xml, LIBXML_NONET );
 		libxml_clear_errors();
 		libxml_use_internal_errors( $previous );
@@ -727,9 +725,7 @@ class Wormiss_News_Import {
 		$xml      = self::clean_xml( $xml );
 		$dom      = new DOMDocument();
 		$previous = libxml_use_internal_errors( true );
-		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM property.
-		$dom->recover = true; // Recover from a malformed document rather than drop the whole page.
-		$loaded       = $dom->loadXML( $xml, LIBXML_NONET );
+		$loaded   = $dom->loadXML( $xml, LIBXML_NONET );
 		libxml_clear_errors();
 		libxml_use_internal_errors( $previous );
 		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- DOM property.
@@ -748,16 +744,21 @@ class Wormiss_News_Import {
 	}
 
 	/**
-	 * Remove characters that XML 1.0 forbids from an iMIS content document, so one stray control
-	 * character cannot make the whole document fail to load (a single BEL, 0x07, pasted in from Word
-	 * was enough to make DOMDocument::loadXML reject an entire Scan Your Skin page). Both raw control
-	 * bytes and numeric character references to them are stripped; tab, newline and carriage return
-	 * are kept, and all valid content is left untouched.
+	 * Repair an iMIS content document so one stray byte cannot make the whole document fail to load.
+	 * By this point the string is already UTF-8 (decode_blob handled UTF-16, BOMs and Windows-1252), so
+	 * a stale non-UTF-8 encoding declaration is dropped first (it would otherwise make the parser
+	 * reinterpret the bytes and corrupt the text). Numeric character references to code points XML 1.0
+	 * forbids and raw control bytes are then stripped (a single BEL, 0x07, pasted in from Word was enough
+	 * to make loadXML reject an entire Scan Your Skin page); tab, newline and carriage return are kept.
+	 * Finally a bare "&" that does not begin a valid entity is escaped, outside CDATA and comments where
+	 * a literal "&" is already legal. All other valid content is left untouched.
 	 *
 	 * @param string $xml The decoded content XML.
-	 * @return string The XML with XML-invalid characters removed.
+	 * @return string The repaired XML.
 	 */
 	private static function clean_xml( string $xml ): string {
+		// Drop a stale encoding declaration from the prolog: the string is already UTF-8.
+		$xml = (string) preg_replace( '/(<\?xml\b[^>]*?)\s+encoding\s*=\s*(["\'])[^"\']*\2/i', '$1', $xml, 1 );
 		// Numeric character references (decimal or hex) to code points XML 1.0 does not allow.
 		$xml = (string) preg_replace_callback(
 			'/&#(x?)([0-9A-Fa-f]+);/',
@@ -775,13 +776,26 @@ class Wormiss_News_Import {
 		$xml = (string) preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F]/', '', $xml );
 		// A bare "&" that does not begin a valid XML entity (as iMIS stores when content such as
 		// "Skin & Cancer" was never escaped) makes DOMDocument reject the whole document. Escape it to
-		// "&amp;" so the page still loads; real entities (&amp; &lt; &gt; &quot; &apos; and numeric
-		// references, including the double-escaped &amp;nbsp; inside content bodies) are left untouched.
-		return (string) preg_replace(
-			'/&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);)/',
-			'&amp;',
-			$xml
+		// "&amp;" so the page still loads, but only outside CDATA sections and comments, where a literal
+		// "&" is legal (e.g. a URL's query string in CDATA); real entities (&amp; &lt; &gt; &quot; &apos;
+		// and numeric references, including the double-escaped &amp;nbsp; inside bodies) are left as they
+		// are by the negative lookahead.
+		$parts = (array) preg_split(
+			'/(<!\[CDATA\[.*?\]\]>|<!--.*?-->)/s',
+			$xml,
+			-1,
+			PREG_SPLIT_DELIM_CAPTURE
 		);
+		foreach ( $parts as $i => $part ) {
+			if ( 0 === $i % 2 ) {
+				$parts[ $i ] = (string) preg_replace(
+					'/&(?!(?:amp|lt|gt|quot|apos|#[0-9]+|#x[0-9A-Fa-f]+);)/',
+					'&amp;',
+					(string) $part
+				);
+			}
+		}
+		return implode( '', $parts );
 	}
 
 	/**
