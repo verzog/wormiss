@@ -384,6 +384,25 @@ class Test_Wormiss_Media_Delivery extends Wormiss_Test_Case {
 		$this->assertSame( 200, Wormiss_Media_Delivery::decide( $hero )['status'], 'Hero is public when signed out.' );
 		$this->assertSame( 403, Wormiss_Media_Delivery::decide( $body )['status'], 'A body image stays gated.' );
 
+		// Reuse: the import deduplicates attachments by source URL, so an attachment's post_parent is
+		// not always the post featuring it. An image kept under another post is still a public hero
+		// when a published blog post features it as its thumbnail.
+		$otherparent = (int) self::factory()->post->create(
+			[
+				'post_type'   => Wormiss_Blog::POST_TYPE,
+				'post_status' => 'publish',
+			]
+		);
+		$reused      = $this->attachment( [ $this->protected_category() ], 0, $otherparent );
+		$feature     = (int) self::factory()->post->create(
+			[
+				'post_type'   => Wormiss_Blog::POST_TYPE,
+				'post_status' => 'publish',
+			]
+		);
+		set_post_thumbnail( $feature, $reused );
+		$this->assertSame( 200, Wormiss_Media_Delivery::decide( $reused )['status'], 'Hero reused from another post is public.' );
+
 		// A draft post's hero is not public.
 		wp_update_post(
 			[

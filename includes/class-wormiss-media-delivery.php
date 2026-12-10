@@ -596,17 +596,32 @@ class Wormiss_Media_Delivery {
 	 * each post's first picture out of the body and stores it as the featured image; like the source
 	 * site, that hero is public — shown to anyone, signed in or not — while the body images stay gated.
 	 *
+	 * Resolved from the thumbnail relationship, not the attachment's post_parent: the import
+	 * deduplicates attachments by source URL (Wormiss_Blog_Import::copy), so an image reused as a
+	 * second post's hero, or one whose first post is a draft, keeps the earlier parent while a
+	 * different published post features it.
+	 *
 	 * @param int $attachment Attachment ID.
 	 * @return bool
 	 */
 	private static function is_public_feature( int $attachment ): bool {
-		$parent = (int) get_post_field( 'post_parent', $attachment );
-		if ( $parent < 1
-			|| Wormiss_Blog::POST_TYPE !== get_post_type( $parent )
-			|| 'publish' !== get_post_status( $parent ) ) {
+		if ( $attachment < 1 ) {
 			return false;
 		}
-		return (int) get_post_thumbnail_id( $parent ) === $attachment;
+		// phpcs:disable WordPress.DB.SlowDBQuery -- One lookup per protected-image request.
+		$featured = get_posts(
+			[
+				'post_type'        => Wormiss_Blog::POST_TYPE,
+				'post_status'      => 'publish',
+				'meta_key'         => '_thumbnail_id',
+				'meta_value'       => (string) $attachment,
+				'numberposts'      => 1,
+				'fields'           => 'ids',
+				'suppress_filters' => true,
+			]
+		);
+		// phpcs:enable
+		return ! empty( $featured );
 	}
 
 	/**

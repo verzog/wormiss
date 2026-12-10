@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.86.0
+Stable tag: 0.86.1
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.86.1 =
+* Blog hero images: the public hero now also works when the same picture is used as the hero of more than one post, or was first imported on a post that is still a draft. The importer reuses one copy of a picture across posts, so the check for "is this a public hero" now recognises any published post that features the picture, rather than only the post the picture was first imported under. Without this, a reused hero could show as a broken image to signed-out visitors.
 
 = 0.86.0 =
 * Blog posts: the hero image at the top of a post now shows again. The importer treats a post's first picture (before the first divider) as its featured image and keeps it out of the body, but nothing was printing it, so these heroes had gone missing from the page. They are now shown at the top of each post, and — matching the source site — the hero is public: visitors see it even when signed out, while the members-only body images stay gated behind sign-in. On larger screens the hero is capped at half the content width so it no longer dominates the page; on phones it fills the width as before.
