@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.86.0
+Stable tag: 0.85.1
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,9 +208,6 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
-
-= 0.86.0 =
-* Blog posts: the hero image at the top of a post now shows again. The importer treats a post's first picture (before the first divider) as its featured image and keeps it out of the body, but nothing was printing it, so these heroes had gone missing from the page. They are now shown at the top of each post, and — matching the source site — the hero is public: visitors see it even when signed out, while the members-only body images stay gated behind sign-in. On larger screens the hero is capped at half the content width so it no longer dominates the page; on phones it fills the width as before.
 
 = 0.85.1 =
 * Page import: when a page's content cannot be read, the importer now tries once more before giving up, which clears the common case of iMIS returning a short or truncated response under load. If the second read also fails, the audit-log note now says why — the content's size and what the reader objected to (for example "no content (an empty response)" or a stray character and the line it was on) — instead of only "could not be read", so a remaining problem can be pinned quickly.

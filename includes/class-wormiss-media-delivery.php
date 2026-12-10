@@ -553,17 +553,13 @@ class Wormiss_Media_Delivery {
 			// Not a protected image: nothing for this endpoint to serve.
 			return $none;
 		}
-		// A blog post's featured (hero) image is public, as it is on the source site: served to
-		// anyone, signed in or not, and with no post-scoped token. The body images stay gated.
-		$public = self::is_public_feature( $attachment );
-		if ( ! $public && ! self::can_view( $attachment, $user_id ) ) {
+		if ( ! self::can_view( $attachment, $user_id ) ) {
 			return array_merge( $none, [ 'status' => 403 ] );
 		}
 		// A locked image also needs a valid post-scoped token for this viewer; administrators are
 		// exempt. Without it the URL is Forbidden out of the post it is embedded in.
 		$uid = $user_id > 0 ? $user_id : get_current_user_id();
-		if ( ! $public
-			&& Wormiss_Media_Protected::attachment_is_locked( $attachment )
+		if ( Wormiss_Media_Protected::attachment_is_locked( $attachment )
 			&& ! Wormiss_Media_Access::is_exempt( $uid )
 			&& ! self::valid_lock_token( $attachment, $uid, $token ) ) {
 			return array_merge( $none, [ 'status' => 403 ] );
@@ -589,24 +585,6 @@ class Wormiss_Media_Delivery {
 			];
 		}
 		return $none;
-	}
-
-	/**
-	 * Whether an attachment is a published blog post's featured (hero) image. The blog import keeps
-	 * each post's first picture out of the body and stores it as the featured image; like the source
-	 * site, that hero is public — shown to anyone, signed in or not — while the body images stay gated.
-	 *
-	 * @param int $attachment Attachment ID.
-	 * @return bool
-	 */
-	private static function is_public_feature( int $attachment ): bool {
-		$parent = (int) get_post_field( 'post_parent', $attachment );
-		if ( $parent < 1
-			|| Wormiss_Blog::POST_TYPE !== get_post_type( $parent )
-			|| 'publish' !== get_post_status( $parent ) ) {
-			return false;
-		}
-		return (int) get_post_thumbnail_id( $parent ) === $attachment;
 	}
 
 	/**
