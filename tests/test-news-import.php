@@ -298,6 +298,28 @@ class Test_Wormiss_News_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A short, safe diagnosis of an unreadable content document from read_failure_reason() — the byte
+	 * length and the parser's own message for a malformed document, a plain note for an empty one — and
+	 * never echoing the document's own text, so it is safe to show in the audit log.
+	 *
+	 * @return void
+	 */
+	public function test_read_failure_reason(): void {
+		$this->assertSame(
+			'no content (an empty response)',
+			Wormiss_News_Import::read_failure_reason( '   ' ),
+			'An empty or whitespace-only response is named as such.'
+		);
+
+		$truncated = substr( $this->page( '<p>A secret body only members see.</p>', true ), 0, 120 );
+		$reason    = Wormiss_News_Import::read_failure_reason( $truncated );
+		$this->assertMatchesRegularExpression( '/^\d+ bytes?;/', $reason, 'The reason starts with the content byte length.' );
+		$this->assertStringContainsString( 'line', $reason, 'The reason names the line the parser stopped on.' );
+		$this->assertStringNotContainsString( 'secret body', $reason, 'The document text is never leaked into the reason.' );
+		$this->assertStringNotContainsString( '<', $reason, 'The reason carries no angle brackets.' );
+	}
+
+	/**
 	 * A document whose prolog declares a non-UTF-8 encoding but whose bytes are already UTF-8 (as after
 	 * decode_blob transcodes Windows-1252) is read with its punctuation intact, not re-mangled.
 	 *

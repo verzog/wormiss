@@ -745,6 +745,90 @@ class Test_Wormiss_Page_Import extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A content document that does not parse on the first read (a short or truncated iMIS response) is
+	 * re-fetched once; when the second read is good, the page imports normally and no failure is noted.
+	 *
+	 * @return void
+	 */
+	public function test_content_read_retries_once_then_succeeds(): void {
+		$rows = [
+			[
+				'HierarchyKey'       => self::ABOUT_H,
+				'DocumentVersionKey' => self::ABOUT_NAV,
+				'AlternateName'      => 'About Us',
+			],
+		];
+		// A truncated content document (cut mid-document): it will not parse. The retry returns a good one.
+		$truncated = substr( $this->content_xml( '<p>Full body.</p>' ), 0, 120 );
+		$this->imis->token()
+			->reply( '/api/iqa', 200, Wormiss_Fake_Imis::page( $rows ) )
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( self::ABOUT_CON, self::ROOT_H, 'About Us', '@/web/About-Us' ) )
+			->reply( '/api/Document/_Execute', 200, $this->doc_with_data( $truncated ) )
+			->reply( '/api/Document/_Execute', 200, $this->content_doc( '<p>Recovered on retry.</p>' ) );
+
+		$report = Wormiss_Page_Import::run();
+		$this->assertSame( 1, $report['created'], implode( ' ', $report['notes'] ) );
+		$this->assertSame( 0, $report['skipped'], 'A transient read that recovers on retry is not skipped.' );
+		$about = Wormiss_Page_Import::post_for( self::ABOUT_H );
+		$this->assertStringContainsString( 'Recovered on retry.', get_post_field( 'post_content', $about ), 'The retry\'s content is imported.' );
+		$this->assertStringNotContainsString( 'could not be read', implode( ' ', $report['notes'] ), 'A recovered read is not reported as a failure.' );
+	}
+
+	/**
+	 * When both the first read and the single retry fail to parse, the page is skipped and the note
+	 * records why (the content\'s byte length and the parser\'s own message), so the audit log pins the
+	 * cause rather than only saying "could not be read".
+	 *
+	 * @return void
+	 */
+	public function test_content_read_failure_records_reason(): void {
+		$rows      = [
+			[
+				'HierarchyKey'       => self::ABOUT_H,
+				'DocumentVersionKey' => self::ABOUT_NAV,
+				'AlternateName'      => 'About Us',
+			],
+		];
+		$truncated = substr( $this->content_xml( '<p>Full body.</p>' ), 0, 120 );
+		$this->imis->token()
+			->reply( '/api/iqa', 200, Wormiss_Fake_Imis::page( $rows ) )
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( self::ABOUT_CON, self::ROOT_H, 'About Us', '@/web/About-Us' ) )
+			->reply( '/api/Document/_Execute', 200, $this->doc_with_data( $truncated ) )
+			->reply( '/api/Document/_Execute', 200, $this->doc_with_data( $truncated ) );
+
+		$report = Wormiss_Page_Import::run();
+		$this->assertSame( 1, $report['skipped'] );
+		$note = implode( ' ', $report['notes'] );
+		$this->assertStringContainsString( 'could not be read (', $note, 'The note carries a parenthesised reason.' );
+		$this->assertMatchesRegularExpression( '/\d+ bytes?;/', $note, 'The reason includes the content byte length.' );
+		$this->assertStringContainsString( 'line', $note, 'The reason names the line the parser stopped on.' );
+	}
+
+	/**
+	 * An empty content response is diagnosed as such (not as a parser error), and the page is skipped.
+	 *
+	 * @return void
+	 */
+	public function test_content_read_empty_response_is_diagnosed(): void {
+		$rows = [
+			[
+				'HierarchyKey'       => self::ABOUT_H,
+				'DocumentVersionKey' => self::ABOUT_NAV,
+				'AlternateName'      => 'About Us',
+			],
+		];
+		$this->imis->token()
+			->reply( '/api/iqa', 200, Wormiss_Fake_Imis::page( $rows ) )
+			->reply( '/api/Document/_Execute', 200, $this->nav_doc( self::ABOUT_CON, self::ROOT_H, 'About Us', '@/web/About-Us' ) )
+			->reply( '/api/Document/_Execute', 200, $this->doc_with_data( '' ) )
+			->reply( '/api/Document/_Execute', 200, $this->doc_with_data( '' ) );
+
+		$report = Wormiss_Page_Import::run();
+		$this->assertSame( 1, $report['skipped'] );
+		$this->assertStringContainsString( 'no content (an empty response)', implode( ' ', $report['notes'] ) );
+	}
+
+	/**
 	 * A page an editor has detached and moved keeps its WordPress parent: the hierarchy rebuild
 	 * leaves detached pages where they are.
 	 *

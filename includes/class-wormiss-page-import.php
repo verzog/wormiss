@@ -720,15 +720,54 @@ class Wormiss_Page_Import {
 		$xml     = self::document_data( $document );
 		$content = Wormiss_News_Import::parse( $xml );
 		if ( null === $content ) {
-			/* translators: %s: page title. */
-			self::note( $report, sprintf( __( '%s: its iMIS page content could not be read; the page was left unchanged.', 'wormiss' ), $label ) );
-			return null;
+			// The content did not parse. iMIS occasionally returns a short or truncated response under
+			// load that reads fine on a second attempt, so re-fetch the document once before giving up.
+			// The reason from this first attempt (the content's byte length and the XML parser's own
+			// message) is recorded only if the retry also fails, so the audit log pins the real cause.
+			$reason  = Wormiss_News_Import::read_failure_reason( $xml );
+			$content = self::reread_content( $client, $version, $xml );
+			if ( null === $content ) {
+				/* translators: 1: page title; 2: why the content could not be read. */
+				self::note( $report, sprintf( __( '%1$s: its iMIS page content could not be read (%2$s); the page was left unchanged.', 'wormiss' ), $label, $reason ) );
+				return null;
+			}
 		}
 		self::record_panels( $report, $key, $label, $xml );
 		return [
 			'html'    => self::build_body( $title, $content, self::template_rows( $client, $xml, $report ) ),
 			'members' => (bool) $content['members'],
 		];
+	}
+
+	/**
+	 * Read a content document a second time after its first read did not parse, to recover from a
+	 * transient iMIS response (a short or truncated body). On success the parsed content is returned
+	 * and $xml is updated to the re-read document's decoded XML (so the caller records panels and
+	 * builds the body from the good copy); on any failure null is returned and $xml is left as it was.
+	 * A document that is missing or not published on the retry is treated as a failure, like the first
+	 * read. Only one retry is made, so a genuinely malformed page (not a transient fault) fails fast.
+	 *
+	 * @param Wormiss_Rest_Client $client  Client.
+	 * @param string              $version The content document's version key.
+	 * @param string              $xml     The first read's decoded XML; replaced on a successful retry.
+	 * @return array|null The parsed content (as {@see Wormiss_News_Import::parse()}), or null.
+	 */
+	private static function reread_content( Wormiss_Rest_Client $client, string $version, string &$xml ): ?array {
+		try {
+			$document = $client->find_document( $version );
+		} catch ( Wormiss_Exception $e ) {
+			return null;
+		}
+		// phpcs:ignore WordPress.NamingConventions.ValidVariableName.UsedPropertyNotSnakeCase -- iMIS field.
+		if ( null === $document || 'Published' !== (string) ( $document->Status ?? '' ) ) {
+			return null;
+		}
+		$reread  = self::document_data( $document );
+		$content = Wormiss_News_Import::parse( $reread );
+		if ( null !== $content ) {
+			$xml = $reread;
+		}
+		return $content;
 	}
 
 	/**
