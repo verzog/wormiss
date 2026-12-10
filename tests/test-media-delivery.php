@@ -364,6 +364,37 @@ class Test_Wormiss_Media_Delivery extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A published blog post's featured (hero) image is public: served to a signed-out visitor with no
+	 * token, as it is on the source site, while another protected image on the same post stays gated.
+	 *
+	 * @return void
+	 */
+	public function test_blog_feature_is_public(): void {
+		$post = (int) self::factory()->post->create(
+			[
+				'post_type'   => Wormiss_Blog::POST_TYPE,
+				'post_status' => 'publish',
+			]
+		);
+		$hero = $this->attachment( [ $this->protected_category() ], 0, $post );
+		$body = $this->attachment( [ $this->protected_category() ], 0, $post );
+		set_post_thumbnail( $post, $hero );
+
+		wp_set_current_user( 0 );
+		$this->assertSame( 200, Wormiss_Media_Delivery::decide( $hero )['status'], 'Hero is public when signed out.' );
+		$this->assertSame( 403, Wormiss_Media_Delivery::decide( $body )['status'], 'A body image stays gated.' );
+
+		// A draft post's hero is not public.
+		wp_update_post(
+			[
+				'ID'          => $post,
+				'post_status' => 'draft',
+			]
+		);
+		$this->assertSame( 403, Wormiss_Media_Delivery::decide( $hero )['status'], 'Hero of an unpublished post is gated.' );
+	}
+
+	/**
 	 * Start a loop over a single post, so in_the_loop() is true and get_the_ID() is that post.
 	 *
 	 * @param int $post_id Post ID.
