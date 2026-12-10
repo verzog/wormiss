@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.85.0
+Stable tag: 0.85.1
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.85.1 =
+* Page import: when a page's content cannot be read, the importer now tries once more before giving up, which clears the common case of iMIS returning a short or truncated response under load. If the second read also fails, the audit-log note now says why — the content's size and what the reader objected to (for example "no content (an empty response)" or a stray character and the line it was on) — instead of only "could not be read", so a remaining problem can be pinned quickly.
 
 = 0.85.0 =
 * Page and news import: pages that were being skipped with "its iMIS page content could not be read" now import. Two causes are fixed. A page whose content held a bare "&" (for example "Skin & Cancer" that iMIS never escaped) made the whole page fail to load; the importer now escapes a stray "&" so the page loads rather than being dropped. And content pasted from Word with a smart quote or long dash (stored as Windows-1252 rather than UTF-8) was treated as "not text" and dropped; it is now converted to UTF-8 so the page imports with its punctuation intact. Content that genuinely is not text is still reported as before.

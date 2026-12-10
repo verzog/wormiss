@@ -711,6 +711,47 @@ class Wormiss_News_Import {
 	}
 
 	/**
+	 * A short, safe diagnosis of why {@see self::parse()} could not read a content document, for the
+	 * audit log. It reports the content's byte length and the XML parser's own first error (with the
+	 * line it stopped on), or says the content was empty. Only the parser's message is included —
+	 * never the document's own text — and it is reduced to a single, length-capped line with no angle
+	 * brackets, so the reason is safe to show in the admin notes and the audit log.
+	 *
+	 * @param string $xml The decoded content XML that parse() rejected.
+	 * @return string A one-line reason, e.g. "18,364 bytes; xmlParseCharRef: invalid xmlChar value 7 at line 5".
+	 */
+	public static function read_failure_reason( string $xml ): string {
+		if ( '' === trim( $xml ) ) {
+			return __( 'no content (an empty response)', 'wormiss' );
+		}
+		if ( ! class_exists( 'DOMDocument' ) ) {
+			return __( 'this server has no XML support', 'wormiss' );
+		}
+		$length = strlen( $xml );
+		/* translators: %s: a number of bytes (already formatted for the locale). */
+		$size     = sprintf( _n( '%s byte', '%s bytes', $length, 'wormiss' ), number_format_i18n( $length ) );
+		$dom      = new DOMDocument();
+		$previous = libxml_use_internal_errors( true );
+		$dom->loadXML( self::clean_xml( $xml ), LIBXML_NONET );
+		$errors = libxml_get_errors();
+		libxml_clear_errors();
+		libxml_use_internal_errors( $previous );
+		$first = $errors[0] ?? null;
+		if ( ! $first instanceof LibXMLError ) {
+			// It parsed on this pass: the content read the first time was short or garbled (transient).
+			/* translators: %s: a size, e.g. "512 bytes". */
+			return sprintf( __( '%s; a transient read that did not parse', 'wormiss' ), $size );
+		}
+		$message = (string) preg_replace( '/\s+/', ' ', trim( $first->message ) );
+		$message = str_replace( [ '<', '>' ], '', $message );
+		if ( strlen( $message ) > 150 ) {
+			$message = substr( $message, 0, 150 ) . '…';
+		}
+		/* translators: 1: a size, e.g. "512 bytes"; 2: the XML parser's own message; 3: a line number. */
+		return sprintf( __( '%1$s; %2$s at line %3$d', 'wormiss' ), $size, $message, (int) $first->line );
+	}
+
+	/**
 	 * Every content item's name and layout zone, in document order, regardless of whether it has an
 	 * HTML body. Unlike parse(), which drops items with no body, this keeps empty-body panels and
 	 * non-HTML iParts, so the page import can record a complete inventory of a page's content panels.
