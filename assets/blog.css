@@ -39,6 +39,13 @@
 	border-radius: 8px;
 }
 
+/* The featured (hero) image at the top of a post: full width on phones, half width on larger screens. */
+@media (min-width: 768px) {
+	.wormiss-blog-post .wormiss-blog-feature .img-fluid {
+		max-width: 50%;
+	}
+}
+
 .wormiss-blog-post .text-center {
 	text-align: center;
 }

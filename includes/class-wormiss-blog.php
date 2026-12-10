@@ -194,15 +194,41 @@ class Wormiss_Blog {
 		}
 		// What shows depends on who is looking: never page-cached.
 		Wormiss_Members_Only::no_page_cache();
+		// The hero (featured) image is public like the source site: shown to everyone, signed in or not.
+		$feature = self::feature_html( $post_id );
 		if ( ! self::can_read() ) {
-			$html = Wormiss_Blog_Pictures::group( self::link_old_addresses( (string) get_post_meta( $post_id, self::META_INTRO, true ) ) ) . self::locked_notice();
+			$html = $feature . Wormiss_Blog_Pictures::group( self::link_old_addresses( (string) get_post_meta( $post_id, self::META_INTRO, true ) ) ) . self::locked_notice();
 		} else {
-			$html = Wormiss_Blog_Pictures::group( self::link_old_addresses( (string) $content ) ) . self::solution_html( $post_id );
+			$html = $feature . Wormiss_Blog_Pictures::group( self::link_old_addresses( (string) $content ) ) . self::solution_html( $post_id );
 		}
 		// In an excerpt just the text; on the page, in a wrapper the blog styles hang off.
 		$template = (string) get_post_meta( $post_id, Wormiss_Blog_Import::META_TEMPLATE, true );
 		$class    = '' !== $template ? ' wormiss-blog-post--' . sanitize_html_class( sanitize_title( $template ) ) : '';
 		return doing_filter( 'get_the_excerpt' ) ? $html : '<div class="wormiss-blog-post' . esc_attr( $class ) . '">' . $html . '</div>';
+	}
+
+	/**
+	 * The post's featured (hero) image as a figure for the top of a full blog post. The importer
+	 * keeps a post's first picture out of the body and stores it as the featured image, so without
+	 * this nothing on the page would show it. Empty in an excerpt or when the post has no featured
+	 * image.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return string
+	 */
+	private static function feature_html( int $post_id ): string {
+		if ( doing_filter( 'get_the_excerpt' ) || ! has_post_thumbnail( $post_id ) ) {
+			return '';
+		}
+		$image = get_the_post_thumbnail(
+			$post_id,
+			'large',
+			[ 'class' => 'img-fluid wormiss-blog-feature-image' ]
+		);
+		if ( '' === $image ) {
+			return '';
+		}
+		return '<figure class="figure wormiss-blog-feature">' . $image . '</figure>';
 	}
 
 	/**
