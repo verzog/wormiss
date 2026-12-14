@@ -346,6 +346,34 @@ class Test_Wormiss_Blog extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * Pictures hotlinked from an old blog host (Blogger, Picasa) are found for copying, in both src
+	 * and href; pictures on the iMIS site or any other host are left for the normal path or alone,
+	 * and a look-alike host (notblogger.com) is not matched.
+	 *
+	 * @return void
+	 */
+	public function test_legacy_image_urls(): void {
+		$html  = '<p>See <a href="https://photos1.blogger.com/x/full.jpg">'
+			. '<img src="https://photos1.blogger.com/x/thumb.jpg" /></a> and '
+			. '<img src="https://lh3.googleusercontent.com/abc/pic.png" /> and '
+			. '<img src="https://1.bp.blogspot.com/y/old.gif" /> and '
+			. '<img src="https://imis.example.org/images/Causeis/smart-blogs/1/a/here.jpg" /> and '
+			. '<img src="https://example.net/other.jpg" /> and '
+			. '<img src="https://notblogger.com/evil.jpg" />.</p>';
+		$found = Wormiss_Blog_Import::legacy_image_urls( $html );
+		sort( $found );
+		$this->assertSame(
+			[
+				'https://1.bp.blogspot.com/y/old.gif',
+				'https://lh3.googleusercontent.com/abc/pic.png',
+				'https://photos1.blogger.com/x/full.jpg',
+				'https://photos1.blogger.com/x/thumb.jpg',
+			],
+			$found
+		);
+	}
+
+	/**
 	 * A Flex row of two or more blocks becomes a Bootstrap-style row of columns; a Flex column
 	 * (dividing lines kept), or a row with one block left, stays stacked.
 	 *
