@@ -257,6 +257,95 @@ class Test_Wormiss_Blog extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * A post whose only picture is in its Conclusion gets no hero: the Conclusion is members-only
+	 * and hidden until its reveal time, so its picture must never become the public featured image.
+	 *
+	 * @return void
+	 */
+	public function test_convert_hero_skips_solution(): void {
+		$parts = Wormiss_Blog_Import::convert(
+			[
+				'content' => [
+					[
+						'type'                  => 'Text',
+						'props'                 => [ 'text' => 'The question.' ],
+						'visibleWhenRestricted' => 'visible',
+					],
+					[
+						'type'  => 'Conclusion',
+						'props' => [
+							'items'    => [
+								[
+									'type'  => 'Image',
+									'props' => [ 'imageSrc' => '$/images/Causeis/smart-blogs/14312/x/answer.jpg' ],
+								],
+							],
+							'revealAt' => '2099-01-01T00:00:00Z',
+						],
+					],
+				],
+			]
+		);
+		$this->assertSame( '', $parts['header'] );
+		$this->assertStringContainsString( 'answer.jpg', $parts['solution'] );
+	}
+
+	/**
+	 * A standalone picture the importer cannot copy (one not on the iMIS site) is not made the hero
+	 * and stays visible in the body, so the post keeps its own thumbnail as the featured image.
+	 *
+	 * @return void
+	 */
+	public function test_convert_external_hero_stays_in_body(): void {
+		$parts = Wormiss_Blog_Import::convert(
+			[
+				'content' => [
+					[
+						'type'                  => 'Text',
+						'props'                 => [ 'text' => 'The question.' ],
+						'visibleWhenRestricted' => 'visible',
+					],
+					[
+						'type'  => 'Separator',
+						'props' => [ 'orientation' => 'horizontal' ],
+					],
+					[
+						'type'  => 'Image',
+						'props' => [ 'imageSrc' => 'https://photos1.blogger.com/old/outside.jpg' ],
+					],
+				],
+			]
+		);
+		$this->assertSame( '', $parts['header'] );
+		$this->assertStringContainsString( 'https://photos1.blogger.com/old/outside.jpg', $parts['body'] );
+	}
+
+	/**
+	 * A post of just a picture (an iMIS standalone image, with no text) takes that picture as its
+	 * hero and leaves the body empty; one() imports it on the strength of the hero.
+	 *
+	 * @return void
+	 */
+	public function test_convert_image_only_post(): void {
+		$parts = Wormiss_Blog_Import::convert(
+			[
+				'content' => [
+					[
+						'type'  => 'Separator',
+						'props' => [ 'orientation' => 'horizontal' ],
+					],
+					[
+						'type'  => 'Image',
+						'props' => [ 'imageSrc' => '$/images/Causeis/smart-blogs/14312/x/only.jpg' ],
+					],
+				],
+			]
+		);
+		$this->assertSame( 'https://imis.example.org/images/Causeis/smart-blogs/14312/x/only.jpg', $parts['header'] );
+		$this->assertSame( '', $parts['body'] );
+	}
+
+	/**
 	 * A Flex row of two or more blocks becomes a Bootstrap-style row of columns; a Flex column
 	 * (dividing lines kept), or a row with one block left, stays stacked.
 	 *
