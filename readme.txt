@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.87.0
+Stable tag: 0.88.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.88.0 =
+* Blog import: pictures hotlinked from old blog hosts (Blogger, Blogspot, Picasa and Google user content) are now copied into the Media Library, so a post no longer depends on those third-party servers to show them. Previously the importer copied only pictures on the iMIS site and left these external links in place, so a post broke if the old host removed the image. A picture that cannot be copied (for example one the old host has already taken down) is left as a link, as before, and does not hold the import back. The list of hosts can be extended with the `wormiss_blog_legacy_image_hosts` filter.
 
 = 0.87.0 =
 * Blog import: posts that do not open with a single standalone picture now still get a hero image. Previously the importer only treated a post's first picture *before the first divider* as the hero, so a post that opened with an intro and a divider, or whose first picture sat inside a gallery or showcase, ended up with no featured image and no hero at the top. The importer now takes the first picture anywhere in the post as the hero: a standalone picture is set apart from the body as before, while a picture that is part of a gallery is used as the hero and also kept in the gallery. Posts whose only pictures are external links the importer does not copy (for example old Blogger images) are unchanged.

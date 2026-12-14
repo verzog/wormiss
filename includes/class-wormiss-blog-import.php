@@ -1598,8 +1598,10 @@ class Wormiss_Blog_Import {
 	}
 
 	/**
-	 * Copy the post's pictures on the iMIS site (text, intro, solution, linked full-size files
-	 * and the featured image) into the Media Library, and point the post at the copies.
+	 * Copy the post's pictures into the Media Library and point the post at the copies: the pictures
+	 * on the iMIS site (text, intro, solution, linked full-size files and the featured image), and
+	 * those hotlinked from an old blog host (see legacy_image_hosts()), so the post no longer depends
+	 * on a third-party server for them.
 	 *
 	 * @param int    $post_id Post ID.
 	 * @param string $feature Featured image address.
@@ -1621,32 +1623,29 @@ class Wormiss_Blog_Import {
 		if ( '' === $base ) {
 			return true;
 		}
-		$texts = [
+		$texts  = [
 			'content'  => (string) get_post_field( 'post_content', $post_id, 'raw' ),
 			'intro'    => (string) get_post_meta( $post_id, Wormiss_Blog::META_INTRO, true ),
 			'solution' => (string) get_post_meta( $post_id, Wormiss_Blog::META_SOLUTION, true ),
 		];
-		$urls  = [];
+		$urls   = [];
+		$legacy = [];
 		foreach ( $texts as $text ) {
-			$urls = array_merge( $urls, self::image_urls( $text, $base ) );
+			$urls   = array_merge( $urls, self::image_urls( $text, $base ) );
+			$legacy = array_merge( $legacy, self::legacy_image_urls( $text ) );
 		}
 		$map = [];
+		// Pictures on the iMIS site: a copy that cannot be finished holds the post back, so the next
+		// run retries it.
 		foreach ( array_unique( $urls ) as $attr ) {
-			$url        = html_entity_decode( $attr, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
-			$attachment = self::copy( $post_id, $url, $title, $report, $complete );
-			if ( $attachment ) {
-				// File (and, if the category is protected, privately store) the picture before its URL
-				// is read, so a protected picture maps to the gated endpoint in the post content. When
-				// the private store fails, leave the original URL in place (so this run stays
-				// incomplete and the next retries it) rather than present a protected picture whose
-				// public file is still reachable.
-				if ( Wormiss_Media_Delivery::protect_imported( $attachment ) ) {
-					$map[ '"' . $attr . '"' ] = '"' . esc_url( (string) wp_get_attachment_url( $attachment ) ) . '"';
-				} else {
-					$complete = false;
-					/* translators: %s: post title. */
-					self::note( $report, sprintf( __( '%s: a protected picture could not be moved into the private store; it will be retried.', 'wormiss' ), $title ) );
-				}
+			self::map_copy( $post_id, $attr, $title, $report, $complete, $map, true );
+		}
+		// Pictures hotlinked from an old blog host (Blogger, Picasa): copied in so the post no longer
+		// depends on a third-party server. A copy that cannot be finished leaves the original link in
+		// place rather than holding the post back.
+		foreach ( array_unique( $legacy ) as $attr ) {
+			if ( ! isset( $map[ '"' . $attr . '"' ] ) ) {
+				self::map_copy( $post_id, $attr, $title, $report, $complete, $map, false );
 			}
 		}
 		if ( $map ) {
@@ -1680,6 +1679,40 @@ class Wormiss_Blog_Import {
 	}
 
 	/**
+	 * Copy one pictured address into the Media Library and, on success, record in the rewrite map
+	 * how its occurrences in the post HTML become the local copy's URL. A protected category's
+	 * picture is privately stored first, so its map entry is the gated endpoint, not the public file.
+	 *
+	 * @param int    $post_id  Post the picture belongs to.
+	 * @param string $attr     The address as written in the HTML (the map key, wrapped in quotes).
+	 * @param string $title    Post title.
+	 * @param array  $report   Report.
+	 * @param bool   $complete Set to false when a required copy cannot be finished this run.
+	 * @param array  $map      Rewrite map ('"old"' => '"new"'), added to.
+	 * @param bool   $required Whether the post is held back (retried) when this copy cannot be done.
+	 * @return void
+	 */
+	private static function map_copy( int $post_id, string $attr, string $title, array &$report, bool &$complete, array &$map, bool $required ): void {
+		$url        = html_entity_decode( $attr, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+		$attachment = self::copy( $post_id, $url, $title, $report, $complete, $required );
+		if ( ! $attachment ) {
+			return;
+		}
+		if ( Wormiss_Media_Delivery::protect_imported( $attachment ) ) {
+			$map[ '"' . $attr . '"' ] = '"' . esc_url( (string) wp_get_attachment_url( $attachment ) ) . '"';
+			return;
+		}
+		// The private store failed. For a required (iMIS) picture, leave its address in place and hold
+		// the post back so the next run retries it, rather than present a protected picture whose
+		// public file is still reachable. For an old-host picture, leave the original link as it was.
+		if ( $required ) {
+			$complete = false;
+			/* translators: %s: post title. */
+			self::note( $report, sprintf( __( '%s: a protected picture could not be moved into the private store; it will be retried.', 'wormiss' ), $title ) );
+		}
+	}
+
+	/**
 	 * The picture addresses on the iMIS site in some HTML (in src or href, as written there),
 	 * including ones with a query string (e.g. case.jpg?v=2).
 	 *
@@ -1693,6 +1726,64 @@ class Wormiss_Blog_Import {
 	}
 
 	/**
+	 * The old blog hosts whose hotlinked pictures the import copies into the Media Library, so a post
+	 * no longer depends on a third-party server for them. Lowercase bare host names; a picture is
+	 * copied when its host equals one of these or ends in ".<host>".
+	 *
+	 * @return string[]
+	 */
+	public static function legacy_image_hosts(): array {
+		/**
+		 * The old blog hosts whose hotlinked pictures the blog import copies in.
+		 *
+		 * @param string[] $hosts Host names (default Blogger, Blogspot, Picasa and Google user content).
+		 */
+		$hosts = (array) apply_filters(
+			'wormiss_blog_legacy_image_hosts',
+			[ 'blogger.com', 'blogspot.com', 'googleusercontent.com', 'ggpht.com' ]
+		);
+		$clean = [];
+		foreach ( $hosts as $host ) {
+			$host = strtolower( trim( (string) $host ) );
+			if ( '' !== $host ) {
+				$clean[] = $host;
+			}
+		}
+		return array_values( array_unique( $clean ) );
+	}
+
+	/**
+	 * The picture addresses hotlinked from an old blog host (see legacy_image_hosts()) in some HTML
+	 * (in src or href, as written there), including ones with a query string. These are copied in so
+	 * the post no longer points at a third-party server; pictures on any other host are left alone.
+	 *
+	 * @param string $html HTML.
+	 * @return string[]
+	 */
+	public static function legacy_image_urls( string $html ): array {
+		$hosts   = self::legacy_image_hosts();
+		$pattern = '#\b(?:src|href)="(https?://[^"\#]+\.(?:jpe?g|png|gif|webp)(?:\?[^"\#]*)?)"#i';
+		if ( ! $hosts || ! preg_match_all( $pattern, $html, $found ) ) {
+			return [];
+		}
+		$urls = [];
+		foreach ( array_unique( $found[1] ) as $attr ) {
+			$url  = html_entity_decode( $attr, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+			$host = strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) );
+			if ( '' === $host ) {
+				continue;
+			}
+			foreach ( $hosts as $suffix ) {
+				if ( $host === $suffix || str_ends_with( $host, '.' . $suffix ) ) {
+					$urls[] = $attr;
+					break;
+				}
+			}
+		}
+		return array_values( array_unique( $urls ) );
+	}
+
+	/**
 	 * The Media Library copy of an iMIS picture: one already copied, or a new copy if this run
 	 * has room.
 	 *
@@ -1700,10 +1791,13 @@ class Wormiss_Blog_Import {
 	 * @param string $url      Address.
 	 * @param string $title    Post title.
 	 * @param array  $report   Report.
-	 * @param bool   $complete Set to false when not copied.
+	 * @param bool   $complete Set to false when a required picture is not copied.
+	 * @param bool   $required Whether a download or import failure holds the post back (retried). True
+	 *                         for iMIS pictures; false for old-host pictures, whose failure leaves the
+	 *                         original link in place. A full batch always holds the post back.
 	 * @return int Attachment ID, or 0.
 	 */
-	private static function copy( int $post_id, string $url, string $title, array &$report, bool &$complete ): int {
+	private static function copy( int $post_id, string $url, string $title, array &$report, bool &$complete, bool $required = true ): int {
 		// phpcs:disable WordPress.DB.SlowDBQuery -- One lookup per picture.
 		$found = get_posts(
 			[
@@ -1731,7 +1825,9 @@ class Wormiss_Blog_Import {
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 		$tmp = download_url( $url, 30 );
 		if ( is_wp_error( $tmp ) ) {
-			$complete = false;
+			if ( $required ) {
+				$complete = false;
+			}
 			/* translators: 1: title, 2: reason. */
 			self::note( $report, sprintf( __( '%1$s: a picture could not be copied (%2$s).', 'wormiss' ), $title, $tmp->get_error_message() ) );
 			return 0;
@@ -1775,7 +1871,9 @@ class Wormiss_Blog_Import {
 		);
 		remove_filter( 'intermediate_image_sizes_advanced', [ __CLASS__, 'blog_sizes' ] );
 		if ( is_wp_error( $attachment ) ) {
-			$complete = false;
+			if ( $required ) {
+				$complete = false;
+			}
 			wp_delete_file( $tmp );
 			/* translators: 1: title, 2: reason. */
 			self::note( $report, sprintf( __( '%1$s: a picture could not be added (%2$s).', 'wormiss' ), $title, $attachment->get_error_message() ) );
