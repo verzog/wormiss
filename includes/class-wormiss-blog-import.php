@@ -1816,7 +1816,14 @@ class Wormiss_Blog_Import {
 		}
 		if ( self::$images >= 3 * self::batch() || Wormiss_Batch::out_of_time() ) {
 			Wormiss_Batch::stop();
-			$complete = false;
+			// Stop the whole run (its picture or time budget is spent), but only hold this post back
+			// for another run when the picture that did not fit is a required (iMIS) one. An old-host
+			// picture that did not fit is left as a link rather than making the post retry for ever:
+			// since a failed old-host download is not recorded, retrying would keep re-spending the
+			// budget on the same dead links and never reach a later, reachable one.
+			if ( $required ) {
+				$complete = false;
+			}
 			return 0;
 		}
 		++self::$images;
