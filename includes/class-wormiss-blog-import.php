@@ -769,7 +769,7 @@ class Wormiss_Blog_Import {
 	 *               ids (every block's id), legacy (an old HTML post).
 	 */
 	public static function convert( array $data ): array {
-		$out     = [
+		$out    = [
 			'body'     => [],
 			'intro'    => [],
 			'solution' => [],
@@ -779,8 +779,7 @@ class Wormiss_Blog_Import {
 			'ids'      => self::block_ids( (array) ( $data['content'] ?? [] ) ),
 			'legacy'   => false,
 		];
-		$divided = false;
-		$legacy  = false;
+		$legacy = false;
 		foreach ( (array) ( $data['content'] ?? [] ) as $block ) {
 			if ( ! is_array( $block ) ) {
 				continue;
@@ -798,10 +797,10 @@ class Wormiss_Blog_Import {
 				$out['reveal'] = self::reveal_time( (string) ( $props['revealAt'] ?? '' ) );
 				continue;
 			}
-			if ( 'Separator' === $type && 'vertical' !== ( $props['orientation'] ?? '' ) ) {
-				$divided = true;
-			}
-			if ( 'Image' === $type && ! $divided && '' === $out['header'] ) {
+			if ( 'Image' === $type && '' === $out['header'] ) {
+				// The first standalone picture anywhere in the post is its hero, set apart from the
+				// body. A post whose first picture is inside a gallery or legacy markup, with no
+				// standalone picture of its own, is given a hero after the loop instead.
 				$out['header'] = self::address( (string) ( $props['imageSrc'] ?? ( $props['src'] ?? '' ) ) );
 				continue;
 			}
@@ -837,7 +836,41 @@ class Wormiss_Blog_Import {
 		}
 		$out['unknown'] = array_values( array_unique( $out['unknown'] ) );
 		$out['legacy']  = $legacy;
+		// No standalone picture became the hero (the post leads with a gallery, a showcase or legacy
+		// HTML): fall back to the first picture anywhere in it, so the post still gets a featured
+		// image. That picture stays in the body, since it is part of a gallery or a paragraph.
+		if ( '' === $out['header'] ) {
+			$out['header'] = self::first_image_src( $out['body'] . "\n" . $out['intro'] . "\n" . $out['solution'] );
+		}
 		return $out;
+	}
+
+	/**
+	 * The first picture on the iMIS site in some post HTML (a gallery, a grid or legacy markup),
+	 * or ''. Used as the hero for a post with no standalone leading picture to set apart. Only a
+	 * picture on the iMIS site is returned (one the importer can copy), so an external picture it
+	 * cannot copy never overrides the post's own thumbnail as the hero.
+	 *
+	 * @param string $html Post HTML.
+	 * @return string
+	 */
+	private static function first_image_src( string $html ): string {
+		$base = Wormiss_Settings::base_url();
+		if ( '' === $html || '' === $base || ! class_exists( '\WP_HTML_Tag_Processor' ) ) {
+			return '';
+		}
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag( 'img' ) ) {
+			$src = $processor->get_attribute( 'src' );
+			if ( ! is_string( $src ) || '' === $src ) {
+				continue;
+			}
+			$src = self::address( html_entity_decode( $src, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+			if ( 0 === strpos( $src, $base . '/' ) ) {
+				return $src;
+			}
+		}
+		return '';
 	}
 
 	/**
