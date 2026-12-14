@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.86.1
+Stable tag: 0.87.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.87.0 =
+* Blog import: posts that do not open with a single standalone picture now still get a hero image. Previously the importer only treated a post's first picture *before the first divider* as the hero, so a post that opened with an intro and a divider, or whose first picture sat inside a gallery or showcase, ended up with no featured image and no hero at the top. The importer now takes the first picture anywhere in the post as the hero: a standalone picture is set apart from the body as before, while a picture that is part of a gallery is used as the hero and also kept in the gallery. Posts whose only pictures are external links the importer does not copy (for example old Blogger images) are unchanged.
 
 = 0.86.1 =
 * Blog hero images: the public hero now also works when the same picture is used as the hero of more than one post, or was first imported on a post that is still a draft. The importer reuses one copy of a picture across posts, so the check for "is this a public hero" now recognises any published post that features the picture, rather than only the post the picture was first imported under. Without this, a reused hero could show as a broken image to signed-out visitors.

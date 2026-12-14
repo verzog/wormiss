@@ -636,7 +636,9 @@ class Wormiss_Blog_Import {
 			return 'skipped';
 		}
 		$parts = self::convert( self::post_data( $rows ? (array) $rows[0] : [] ) );
-		if ( '' === $parts['body'] && '' === $parts['intro'] ) {
+		if ( '' === $parts['body'] && '' === $parts['intro'] && '' === $parts['header'] ) {
+			// Nothing was read: no body, no intro and no hero picture. A post of just a picture (a
+			// hero with no text) has an empty body but a hero, so it is imported, not skipped here.
 			/* translators: %s: blog title. */
 			self::note( $report, sprintf( __( '%s: its iMIS content could not be read, so not imported.', 'wormiss' ), $post['title'] ) );
 			return 'skipped';
@@ -761,15 +763,17 @@ class Wormiss_Blog_Import {
 	/**
 	 * A Smart Blogs post's blocks as HTML: the text (every block but page furniture and the
 	 * header picture), the intro (the blocks iMIS shows to non-members), the solution (the
-	 * Conclusion block) and its reveal time, and the header picture (an image before the first
-	 * dividing line). Old (LegacyHtml) posts, which mark no intro, get their first paragraph.
+	 * Conclusion block) and its reveal time, and the header picture (the post's first standalone
+	 * picture on the iMIS site or, failing that, the first such picture in its body; the Conclusion
+	 * is never used, being members-only). Old (LegacyHtml) posts, which mark no intro, get their
+	 * first paragraph.
 	 *
 	 * @param array $data The decoded BlogPostData.
 	 * @return array body, intro, solution, reveal (Unix time), header (image address), unknown (block types),
 	 *               ids (every block's id), legacy (an old HTML post).
 	 */
 	public static function convert( array $data ): array {
-		$out     = [
+		$out    = [
 			'body'     => [],
 			'intro'    => [],
 			'solution' => [],
@@ -779,8 +783,7 @@ class Wormiss_Blog_Import {
 			'ids'      => self::block_ids( (array) ( $data['content'] ?? [] ) ),
 			'legacy'   => false,
 		];
-		$divided = false;
-		$legacy  = false;
+		$legacy = false;
 		foreach ( (array) ( $data['content'] ?? [] ) as $block ) {
 			if ( ! is_array( $block ) ) {
 				continue;
@@ -798,12 +801,17 @@ class Wormiss_Blog_Import {
 				$out['reveal'] = self::reveal_time( (string) ( $props['revealAt'] ?? '' ) );
 				continue;
 			}
-			if ( 'Separator' === $type && 'vertical' !== ( $props['orientation'] ?? '' ) ) {
-				$divided = true;
-			}
-			if ( 'Image' === $type && ! $divided && '' === $out['header'] ) {
-				$out['header'] = self::address( (string) ( $props['imageSrc'] ?? ( $props['src'] ?? '' ) ) );
-				continue;
+			if ( 'Image' === $type && '' === $out['header'] ) {
+				$address = self::address( (string) ( $props['imageSrc'] ?? ( $props['src'] ?? '' ) ) );
+				if ( self::on_site( $address ) ) {
+					// The first standalone picture on the iMIS site, anywhere in the post, is its
+					// hero, set apart from the body. A standalone picture the importer cannot copy
+					// (one not on the iMIS site) stays in the body, where it already shows, and the
+					// post keeps its own thumbnail as the hero. A post whose first picture is inside
+					// a gallery or legacy markup is given a hero after the loop instead.
+					$out['header'] = $address;
+					continue;
+				}
 			}
 			$html = self::block_html( $block, $out['unknown'] );
 			if ( '' === $html ) {
@@ -837,7 +845,54 @@ class Wormiss_Blog_Import {
 		}
 		$out['unknown'] = array_values( array_unique( $out['unknown'] ) );
 		$out['legacy']  = $legacy;
+		// No standalone picture became the hero (the post leads with a gallery, a showcase or legacy
+		// HTML): fall back to the first picture in its shown body, so the post still gets a featured
+		// image. That picture stays in the body, since it is part of a gallery or a paragraph. The
+		// Conclusion is left out: its picture is members-only and hidden until its reveal time, while
+		// a featured image shows publicly, so a solution picture must never become the hero.
+		if ( '' === $out['header'] ) {
+			$out['header'] = self::first_image_src( $out['body'] );
+		}
 		return $out;
+	}
+
+	/**
+	 * The first picture on the iMIS site in some post HTML (a gallery, a grid or legacy markup),
+	 * or ''. Used as the hero for a post with no standalone leading picture to set apart. Only a
+	 * picture on the iMIS site is returned (one the importer can copy), so an external picture it
+	 * cannot copy never overrides the post's own thumbnail as the hero.
+	 *
+	 * @param string $html Post HTML.
+	 * @return string
+	 */
+	private static function first_image_src( string $html ): string {
+		if ( '' === $html || '' === Wormiss_Settings::base_url() || ! class_exists( '\WP_HTML_Tag_Processor' ) ) {
+			return '';
+		}
+		$processor = new \WP_HTML_Tag_Processor( $html );
+		while ( $processor->next_tag( 'img' ) ) {
+			$src = $processor->get_attribute( 'src' );
+			if ( ! is_string( $src ) || '' === $src ) {
+				continue;
+			}
+			$src = self::address( html_entity_decode( $src, ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+			if ( self::on_site( $src ) ) {
+				return $src;
+			}
+		}
+		return '';
+	}
+
+	/**
+	 * Whether an address is a picture on the iMIS site, one the importer can copy. A picture that
+	 * is not on that site cannot be copied, so it is never promoted to a post's hero.
+	 *
+	 * @param string $address An absolute image address.
+	 * @return bool
+	 */
+	private static function on_site( string $address ): bool {
+		$base = Wormiss_Settings::base_url();
+		return '' !== $address && '' !== $base && 0 === strpos( $address, $base . '/' );
 	}
 
 	/**
