@@ -1182,14 +1182,19 @@ class Wormiss_Blog_Import {
 	}
 
 	/**
-	 * Old posts' tidied HTML in simple Bootstrap-style markup: pictures that fit their column,
-	 * tables that scroll on phones, quotes styled as quotes, and no empty paragraphs or runs of
-	 * line breaks used as spacing.
+	 * Old posts' tidied HTML in simple Bootstrap-style markup: pictures that fit their column (and
+	 * none with no address, which would show as a broken-image icon), tables that scroll on phones,
+	 * quotes styled as quotes, and no empty paragraphs or runs of line breaks used as spacing.
 	 *
 	 * @param string $html Cleaned HTML (no classes or styles left).
 	 * @return string
 	 */
 	public static function bootstrap( string $html ): string {
+		// Drop pictures with no address (a missing src, then an empty or whitespace one): a leftover
+		// from a removed picture that the importer cannot copy and that would otherwise show as a
+		// broken-image icon.
+		$html = (string) preg_replace( '#<img\b(?![^>]*\ssrc\s*=)[^>]*>#i', '', $html );
+		$html = (string) preg_replace( '#<img\b[^>]*\ssrc\s*=\s*(["\'])\s*\1[^>]*>#i', '', $html );
 		$html = (string) preg_replace( '#<img\b(?![^>]*\bclass=)#i', '<img class="img-fluid"', $html );
 		$html = (string) preg_replace( '#<table\b[^>]*>#i', '<div class="table-responsive"><table class="table table-sm">', $html );
 		$html = (string) preg_replace( '#</table>#i', '</table></div>', $html );
