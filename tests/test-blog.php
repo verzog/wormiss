@@ -374,6 +374,24 @@ class Test_Wormiss_Blog extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * An old post's picture with no address (an empty or missing src), a leftover from a removed
+	 * image, is dropped so it does not show as a broken-image icon; a picture with a real address
+	 * (and an empty alt) is kept.
+	 *
+	 * @return void
+	 */
+	public function test_bootstrap_drops_srcless_images(): void {
+		$out = Wormiss_Blog_Import::bootstrap(
+			'<p>Before.<img class="img-fluid" src="" alt="" /></p>'
+			. '<p><img src="https://imis.example.org/a.jpg" alt="" /><img alt="gone" /></p>'
+		);
+		$this->assertStringContainsString( 'Before.', $out );
+		$this->assertStringContainsString( 'https://imis.example.org/a.jpg', $out );
+		$this->assertStringNotContainsString( 'src=""', $out );
+		$this->assertStringNotContainsString( 'gone', $out );
+	}
+
+	/**
 	 * A Flex row of two or more blocks becomes a Bootstrap-style row of columns; a Flex column
 	 * (dividing lines kept), or a row with one block left, stays stacked.
 	 *

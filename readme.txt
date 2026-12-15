@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.88.0
+Stable tag: 0.89.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.89.0 =
+* Blog import: old posts no longer show a broken-image icon where a picture had no address. Some posts imported from the old blog carried a leftover `<img>` tag with an empty or missing address (for example a picture that had been removed); the browser drew this as a broken-image icon. The importer now drops such address-less pictures when it tidies an old post's HTML. Pictures with a real address are unaffected.
 
 = 0.88.0 =
 * Blog import: pictures hotlinked from old blog hosts (Blogger, Blogspot, Picasa and Google user content) are now copied into the Media Library, so a post no longer depends on those third-party servers to show them. Previously the importer copied only pictures on the iMIS site and left these external links in place, so a post broke if the old host removed the image. A picture that cannot be copied (for example one the old host has already taken down) is left as a link, as before, and does not hold the import back. The list of hosts can be extended with the `wormiss_blog_legacy_image_hosts` filter.
