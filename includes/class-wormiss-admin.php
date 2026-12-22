@@ -643,8 +643,9 @@ class Wormiss_Admin {
 		echo '<input type="hidden" name="' . esc_attr( Wormiss_Settings::OPTION ) . '[access_section]" value="1" />';
 		echo '<p>'
 			. esc_html__( 'Posts, pages and Members only blocks can be limited to members, by membership type and status.', 'wormiss' )
-			. ' ' . esc_html__( "The membership query reads a member's own record (their iMIS ID is its first prompt).", 'wormiss' )
-			. ' ' . esc_html__( 'Without one, any signed-in member with an iMIS ID counts as a member.', 'wormiss' )
+			. ' ' . esc_html__( 'A member\'s type and status come from the daily member sync\'s copy on their account when it is on.', 'wormiss' )
+			. ' ' . esc_html__( "The membership query below is a fallback, used only for a member with no synced copy: it reads the member's own record (their iMIS ID is its first prompt).", 'wormiss' )
+			. ' ' . esc_html__( 'With neither, any signed-in member with an iMIS ID counts as a member.', 'wormiss' )
 			. '</p>';
 	}
 

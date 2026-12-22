@@ -180,6 +180,7 @@ class Wormiss_Member {
 			return;
 		}
 		$key = (string) Wormiss_Settings::get( 'member_id_meta' );
+		$old = self::imis_id( $user_id );
 		$raw = trim( sanitize_text_field( wp_unslash( $_POST['wormiss_imis_id'] ) ) );
 		$id  = self::clean_id( $raw );
 		if ( '' === $raw ) {
@@ -188,5 +189,11 @@ class Wormiss_Member {
 			update_user_meta( $user_id, $key, $id );
 		}
 		// Anything else is not an iMIS ID: the saved value is kept.
+		// Relinking the account to a different iMIS ID: drop the synced membership copy, so
+		// members-only access does not keep using the previous member's type and status until the
+		// next sync (it falls back to the live membership query for the new ID meanwhile).
+		if ( self::imis_id( $user_id ) !== $old ) {
+			Wormiss_Membership::delete_for_user( $user_id );
+		}
 	}
 }

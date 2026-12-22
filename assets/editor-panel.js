@@ -17,7 +17,7 @@
 	const {ToggleControl, TextControl, Notice} = wp.components;
 	const Panel = (wp.editor && wp.editor.PluginDocumentSettingPanel)
 		|| (wp.editPost && wp.editPost.PluginDocumentSettingPanel);
-	const data = window.wormissAccess || {accessQuery: false};
+	const data = window.wormissAccess || {accessQuery: false, memberSync: false};
 
 	if (!Panel) {
 		return;
@@ -58,9 +58,9 @@
 				onChange: (v) => set('_wormiss_member_statuses', v),
 				__nextHasNoMarginBottom: true,
 			}),
-			enabled && !data.accessQuery && el(Notice, {status: 'info', isDismissible: false},
-				__('No membership query is set, so any signed-in member with an iMIS ID can read this; '
-					+ 'type and status rules need one (Wormiss > Settings).', 'wormiss'))
+			enabled && !data.accessQuery && !data.memberSync && el(Notice, {status: 'info', isDismissible: false},
+				__('Any signed-in member with an iMIS ID can read this; type and status rules need the '
+					+ 'member sync or a membership query (Wormiss > Settings).', 'wormiss'))
 		);
 	}
 

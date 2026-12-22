@@ -155,8 +155,11 @@ class Wormiss_Access {
 	/**
 	 * A user's membership record: {type, status}, or null if they have none.
 	 *
-	 * Without an access query, any user with an iMIS ID counts as a member with no
-	 * known type or status (so only rules without types or statuses can pass).
+	 * The type and status come first from the copy the daily member sync keeps on the account
+	 * (one source of truth, and no iMIS call, so gating works when iMIS is unavailable). Only when
+	 * there is no synced copy to use — the sync is off, or it has not run for this member yet — does
+	 * it fall back to the membership query. Without a query either, any user with an iMIS ID counts
+	 * as a member with no known type or status (so only rules without types or statuses can pass).
 	 *
 	 * @param int $user_id User ID.
 	 * @return array|null
@@ -165,30 +168,74 @@ class Wormiss_Access {
 		if ( array_key_exists( $user_id, self::$profiles ) ) {
 			return self::$profiles[ $user_id ];
 		}
-		$profile = null;
 		$imis_id = Wormiss_Member::imis_id( $user_id );
-		$query   = (string) Wormiss_Settings::get( 'access_query' );
-		if ( '' !== $imis_id && '' === $query ) {
-			$profile = [
-				'type'   => null,
-				'status' => null,
-			];
-		} elseif ( '' !== $imis_id ) {
-			try {
-				$rows = Wormiss_Member_Display::get_rows( $query, [ $imis_id ], $imis_id );
-				if ( $rows ) {
-					$profile = [
-						'type'   => self::scalar( $rows[0][ (string) Wormiss_Settings::get( 'access_type_column' ) ] ?? null ),
-						'status' => self::scalar( $rows[0][ (string) Wormiss_Settings::get( 'access_status_column' ) ] ?? null ),
-					];
-				}
-			} catch ( Wormiss_Exception $e ) {
-				// iMIS could not be read and there is no earlier copy: no access (fail closed).
-				$profile = null;
-			}
+		if ( '' === $imis_id ) {
+			self::$profiles[ $user_id ] = null;
+			return null;
+		}
+		// The synced copy is trusted only while the member sync keeps it current; with the sync off
+		// a saved record can be stale, so the membership query is read live instead.
+		$profile = null;
+		if ( Wormiss_Settings::get( 'user_sync_enabled' ) ) {
+			$profile = self::profile_from_sync( $user_id );
+		}
+		if ( null === $profile ) {
+			$profile = self::profile_from_query( $imis_id );
 		}
 		self::$profiles[ $user_id ] = $profile;
 		return $profile;
+	}
+
+	/**
+	 * A member's type and status from the member sync's copy on the account, or null when the copy
+	 * carries neither (dates only, or no copy at all), so the membership query is used instead. The
+	 * missing one of a type/status pair is null, as a membership query with that column absent gives.
+	 *
+	 * @param int $user_id User ID.
+	 * @return array|null {type: string|null, status: string|null}
+	 */
+	private static function profile_from_sync( int $user_id ): ?array {
+		$saved  = Wormiss_Membership::get( $user_id );
+		$type   = self::scalar( $saved['type'] ?? null );
+		$status = self::scalar( $saved['status'] ?? null );
+		if ( ( null === $type || '' === $type ) && ( null === $status || '' === $status ) ) {
+			return null;
+		}
+		return [
+			'type'   => '' === $type ? null : $type,
+			'status' => '' === $status ? null : $status,
+		];
+	}
+
+	/**
+	 * A member's type and status from the membership query (run with their iMIS ID as the first
+	 * prompt), or null if there is no such record. With no query, any member with an iMIS ID counts,
+	 * with no known type or status. Fails closed when iMIS cannot be read and there is no copy.
+	 *
+	 * @param string $imis_id The member's iMIS ID.
+	 * @return array|null {type: string|null, status: string|null}
+	 */
+	private static function profile_from_query( string $imis_id ): ?array {
+		$query = (string) Wormiss_Settings::get( 'access_query' );
+		if ( '' === $query ) {
+			return [
+				'type'   => null,
+				'status' => null,
+			];
+		}
+		try {
+			$rows = Wormiss_Member_Display::get_rows( $query, [ $imis_id ], $imis_id );
+			if ( ! $rows ) {
+				return null;
+			}
+			return [
+				'type'   => self::scalar( $rows[0][ (string) Wormiss_Settings::get( 'access_type_column' ) ] ?? null ),
+				'status' => self::scalar( $rows[0][ (string) Wormiss_Settings::get( 'access_status_column' ) ] ?? null ),
+			];
+		} catch ( Wormiss_Exception $e ) {
+			// iMIS could not be read and there is no earlier copy: no access (fail closed).
+			return null;
+		}
 	}
 
 	/**

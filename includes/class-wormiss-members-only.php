@@ -198,7 +198,12 @@ class Wormiss_Members_Only {
 			true
 		);
 		wp_set_script_translations( 'wormiss-editor-panel', 'wormiss' );
-		$data = [ 'accessQuery' => '' !== (string) Wormiss_Settings::get( 'access_query' ) ];
+		// Type and status rules can be matched when there is a membership query, or when the daily
+		// member sync keeps each member's type and status on their account.
+		$data = [
+			'accessQuery' => '' !== (string) Wormiss_Settings::get( 'access_query' ),
+			'memberSync'  => (bool) Wormiss_Settings::get( 'user_sync_enabled' ),
+		];
 		wp_add_inline_script( 'wormiss-editor-panel', 'window.wormissAccess = ' . wp_json_encode( $data ) . ';', 'before' );
 	}
 }

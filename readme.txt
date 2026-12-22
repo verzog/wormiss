@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.90.0
+Stable tag: 0.91.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.91.0 =
+* Members-only content: a member's membership **type and status** now come from the copy the daily member sync keeps on each account, the same place the "My membership" details and the expiry check already read. This is one source of truth and needs no call to iMIS, so gating keeps working when iMIS is briefly unavailable. The **membership query** (Wormiss > Settings > Members) becomes a **fallback**, used only for a member with no synced copy (the sync is off, or has not run for them yet) — so a site that runs the member sync no longer needs to configure a separate query and its type/status columns. Where the sync is off, behaviour is unchanged. One effect to note: on a site that had no membership query, **type and status rules on posts now take effect** for synced members (previously, without a query, any signed-in member with an iMIS ID passed every rule); mark a post or block members-only without naming a type or status to keep "any current member". The editor's Members only panel no longer shows the "needs a membership query" note when the sync is on. The synced copy is used only while the sync is on (with it off, the membership query is read live, as before), and changing an account's iMIS ID clears its copy so access uses the live query for the new identity until the next sync.
 
 = 0.90.0 =
 * Members-only content: a new **"Require an unexpired membership"** setting (Wormiss > Settings > Members, under Members-only content). When it is on, a member must also have a paid-until date that has not passed to read members-only posts, pages and blocks — not just a matching type and status. The date is the one the daily member sync copies onto each account, so the check does not call iMIS and keeps working when iMIS is unavailable. A member whose record carries no paid-until date is not refused (an unknown date is treated like an unknown status: it does not lock anyone out), and the setting is off by default, so existing sites are unchanged until an administrator turns it on.

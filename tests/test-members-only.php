@@ -329,6 +329,15 @@ class Test_Wormiss_Members_Only extends Wormiss_Test_Case {
 	}
 
 	/**
+	 * Turn the member sync on (so the synced membership copy is trusted for access).
+	 *
+	 * @return void
+	 */
+	private function enable_sync(): void {
+		update_option( Wormiss_Settings::OPTION, array_merge( Wormiss_Settings::all(), [ 'user_sync_enabled' => true ] ) );
+	}
+
+	/**
 	 * A yesterday/tomorrow date (Y-m-d) in the site's time zone, for a member's paid-until copy.
 	 *
 	 * @param int $days Days from today (negative for the past).
@@ -397,5 +406,96 @@ class Test_Wormiss_Members_Only extends Wormiss_Test_Case {
 		$this->require_unexpired( false );
 		wp_set_current_user( $user_id );
 		$this->assertStringContainsString( self::SECRET, $this->content( $post_id ) );
+	}
+
+	/**
+	 * The synced membership copy decides type and status with no membership query and no iMIS call.
+	 *
+	 * @return void
+	 */
+	public function test_synced_membership_used_without_query(): void {
+		$this->enable_sync();
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save(
+			$user_id,
+			[
+				'type'   => 'Fellow',
+				'status' => 'Active',
+			]
+		);
+		wp_set_current_user( $user_id );
+
+		// A post for Fellows: the synced type and status match.
+		$this->assertStringContainsString( self::SECRET, $this->content( $this->members_post( 'Fellow', 'Active' ) ) );
+
+		// A post for a type the synced copy is not: refused.
+		Wormiss_Access::reset();
+		$this->assertStringNotContainsString( self::SECRET, $this->content( $this->members_post( 'Associate' ) ) );
+
+		// iMIS was never contacted: the copy on the account was enough.
+		$this->assertSame( [], $this->imis->requests );
+	}
+
+	/**
+	 * The synced membership copy is preferred over the membership query: when both exist, the copy
+	 * decides and iMIS is not contacted.
+	 *
+	 * @return void
+	 */
+	public function test_synced_membership_preferred_over_query(): void {
+		$this->enable_sync();
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save(
+			$user_id,
+			[
+				'type'   => 'Fellow',
+				'status' => 'Active',
+			]
+		);
+		// A query is set and would answer with a non-matching type, but the copy wins.
+		$this->membership( 'Associate', 'Lapsed' );
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( self::SECRET, $this->content( $this->members_post( 'Fellow', 'Active' ) ) );
+		$this->assertSame( [], $this->imis->requests );
+	}
+
+	/**
+	 * A synced copy with only dates (no type or status) leaves type and status to the query.
+	 *
+	 * @return void
+	 */
+	public function test_dates_only_sync_falls_back_to_query(): void {
+		$this->enable_sync();
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save( $user_id, [ 'expires' => $this->days_from_today( 365 ) ] );
+		$this->membership( 'Fellow', 'Active' );
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( self::SECRET, $this->content( $this->members_post( 'Fellow', 'Active' ) ) );
+		// The query was consulted (iMIS contacted) because the copy had no type or status.
+		$this->assertNotEmpty( $this->imis->requests );
+	}
+
+	/**
+	 * With the member sync off, a stale synced copy is ignored and the live query decides, so a
+	 * member who has since changed is judged on their current record, not the old copy.
+	 *
+	 * @return void
+	 */
+	public function test_disabled_sync_falls_back_to_query(): void {
+		$user_id = $this->member( '12345' );
+		// A copy left over from when the sync ran: it says Fellow.
+		Wormiss_Membership::save(
+			$user_id,
+			[
+				'type'   => 'Fellow',
+				'status' => 'Active',
+			]
+		);
+		// The sync is off (default); the live query is now the source and says Associate.
+		$this->membership( 'Associate', 'Active' );
+		wp_set_current_user( $user_id );
+		// A Fellow-only post: the stale copy would wrongly admit, but the live query refuses.
+		$this->assertStringNotContainsString( self::SECRET, $this->content( $this->members_post( 'Fellow', 'Active' ) ) );
+		$this->assertNotEmpty( $this->imis->requests );
 	}
 }
