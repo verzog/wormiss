@@ -248,4 +248,35 @@ class Test_Wormiss_Member extends Wormiss_Test_Case {
 		$this->assertTrue( $erase['items_removed'] );
 		$this->assertSame( [], Wormiss_Logger::for_person( $member, '12345' ) );
 	}
+
+	/**
+	 * Relinking an account to a different iMIS ID clears its synced membership copy, so members-only
+	 * access does not keep using the previous member's type and status.
+	 *
+	 * @return void
+	 */
+	public function test_relink_clears_synced_membership(): void {
+		$member = $this->member( '12345' );
+		Wormiss_Membership::save(
+			$member,
+			[
+				'type'   => 'Fellow',
+				'status' => 'Active',
+			]
+		);
+		$this->assertTrue( Wormiss_Membership::has( $member ) );
+
+		// An administrator changes the account's iMIS ID.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		if ( is_multisite() ) {
+			grant_super_admin( get_current_user_id() );
+		}
+		$_POST['wormiss_imis_id'] = '67890';
+		$_REQUEST['_wpnonce']     = wp_create_nonce( 'update-user_' . $member );
+		Wormiss_Member::save_profile_field( $member );
+		unset( $_POST['wormiss_imis_id'], $_REQUEST['_wpnonce'] );
+
+		$this->assertSame( '67890', Wormiss_Member::imis_id( $member ) );
+		$this->assertFalse( Wormiss_Membership::has( $member ) );
+	}
 }

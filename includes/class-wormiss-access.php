@@ -173,7 +173,12 @@ class Wormiss_Access {
 			self::$profiles[ $user_id ] = null;
 			return null;
 		}
-		$profile = self::profile_from_sync( $user_id );
+		// The synced copy is trusted only while the member sync keeps it current; with the sync off
+		// a saved record can be stale, so the membership query is read live instead.
+		$profile = null;
+		if ( Wormiss_Settings::get( 'user_sync_enabled' ) ) {
+			$profile = self::profile_from_sync( $user_id );
+		}
 		if ( null === $profile ) {
 			$profile = self::profile_from_query( $imis_id );
 		}
