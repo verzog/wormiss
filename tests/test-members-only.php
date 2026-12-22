@@ -317,4 +317,85 @@ class Test_Wormiss_Members_Only extends Wormiss_Test_Case {
 		update_post_meta( $post_id, Wormiss_Access::META_TYPES, ' Fellow ,, member , Fellow' );
 		$this->assertSame( 'Fellow, member', get_post_meta( $post_id, Wormiss_Access::META_TYPES, true ) );
 	}
+
+	/**
+	 * Turn the "require an unexpired membership" setting on or off.
+	 *
+	 * @param bool $on Whether to require an unexpired membership.
+	 * @return void
+	 */
+	private function require_unexpired( bool $on ): void {
+		update_option( Wormiss_Settings::OPTION, array_merge( Wormiss_Settings::all(), [ 'access_require_unexpired' => $on ] ) );
+	}
+
+	/**
+	 * A yesterday/tomorrow date (Y-m-d) in the site's time zone, for a member's paid-until copy.
+	 *
+	 * @param int $days Days from today (negative for the past).
+	 * @return string
+	 */
+	private function days_from_today( int $days ): string {
+		return wp_date( 'Y-m-d', time() + ( $days * DAY_IN_SECONDS ), wp_timezone() );
+	}
+
+	/**
+	 * With the setting on, a member whose paid-until date has passed is refused, even with a matching
+	 * type and status (here, no query, so any linked member would otherwise read it).
+	 *
+	 * @return void
+	 */
+	public function test_expired_member_refused_when_required(): void {
+		$post_id = $this->members_post();
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save( $user_id, [ 'expires' => $this->days_from_today( -1 ) ] );
+		$this->require_unexpired( true );
+		wp_set_current_user( $user_id );
+		$html = $this->content( $post_id );
+		$this->assertStringNotContainsString( self::SECRET, $html );
+		$this->assertStringContainsString( 'Public teaser sentence.', $html );
+		$this->assertSame( [], $this->imis->requests );
+	}
+
+	/**
+	 * With the setting on, a member whose paid-until date is still ahead reads the post.
+	 *
+	 * @return void
+	 */
+	public function test_unexpired_member_reads_when_required(): void {
+		$post_id = $this->members_post();
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save( $user_id, [ 'expires' => $this->days_from_today( 30 ) ] );
+		$this->require_unexpired( true );
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( self::SECRET, $this->content( $post_id ) );
+	}
+
+	/**
+	 * With the setting on, a member with no paid-until date is not refused (an unknown date is not
+	 * treated as expired).
+	 *
+	 * @return void
+	 */
+	public function test_member_without_expiry_not_refused(): void {
+		$post_id = $this->members_post();
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save( $user_id, [ 'status' => 'Active' ] );
+		$this->require_unexpired( true );
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( self::SECRET, $this->content( $post_id ) );
+	}
+
+	/**
+	 * With the setting off, an expired paid-until date does not refuse the member.
+	 *
+	 * @return void
+	 */
+	public function test_expired_member_reads_when_not_required(): void {
+		$post_id = $this->members_post();
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save( $user_id, [ 'expires' => $this->days_from_today( -1 ) ] );
+		$this->require_unexpired( false );
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( self::SECRET, $this->content( $post_id ) );
+	}
 }

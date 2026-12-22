@@ -112,7 +112,30 @@ class Wormiss_Access {
 		if ( $statuses && ! in_array( strtolower( (string) $profile['status'] ), $statuses, true ) ) {
 			return false;
 		}
+		if ( self::is_expired( $user_id ) ) {
+			return false;
+		}
 		return true;
+	}
+
+	/**
+	 * Whether a member is refused for an expired membership: the "also require an unexpired
+	 * membership" setting is on and their synced paid-until date has passed. A blank or missing
+	 * paid-until date is not treated as expired (as an unknown status is not treated as lapsed), so
+	 * turning the setting on does not lock out members whose record carries no expiry date.
+	 *
+	 * The date comes from the daily member sync's copy on the account, so this check does not read
+	 * iMIS and keeps working when iMIS is unavailable.
+	 *
+	 * @param int $user_id User ID.
+	 * @return bool
+	 */
+	private static function is_expired( int $user_id ): bool {
+		if ( ! Wormiss_Settings::get( 'access_require_unexpired' ) ) {
+			return false;
+		}
+		$expires = Wormiss_Membership::get( $user_id )['expires'];
+		return Wormiss_Membership::has_expired( $expires );
 	}
 
 	/**

@@ -76,6 +76,9 @@ class Wormiss_Settings {
 			'access_type_column'              => 'MemberType',
 			'access_status_column'            => 'Status',
 			'access_statuses'                 => [],
+			// Also require an unexpired membership: a member whose synced paid-until date has
+			// passed is refused members-only content, whatever their type and status.
+			'access_require_unexpired'        => false,
 			// Recording activity in iMIS: off, and a dry run, until an administrator turns it on.
 			'activity_enabled'                => false,
 			'activity_dry_run'                => true,
@@ -514,6 +517,13 @@ class Wormiss_Settings {
 		}
 		if ( isset( $input['access_statuses'] ) ) {
 			$clean['access_statuses'] = self::parse_list( $input['access_statuses'] );
+		}
+		// The members-only content section's checkbox (an unticked box is not submitted, so the
+		// section marks itself); or an already-cleaned array on the double sanitise of a first save.
+		if ( isset( $input['access_section'] ) ) {
+			$clean['access_require_unexpired'] = ! empty( $input['access_require_unexpired'] );
+		} elseif ( array_key_exists( 'access_require_unexpired', $input ) ) {
+			$clean['access_require_unexpired'] = (bool) $input['access_require_unexpired'];
 		}
 		if ( isset( $input['event_statuses'] ) ) {
 			$clean['event_statuses'] = self::parse_list( $input['event_statuses'] );
