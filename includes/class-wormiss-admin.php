@@ -396,6 +396,7 @@ class Wormiss_Admin {
 		self::field( 'access_type_column', __( 'Membership type column', 'wormiss' ), 'wormiss_access' );
 		self::field( 'access_status_column', __( 'Membership status column', 'wormiss' ), 'wormiss_access' );
 		self::field( 'access_statuses', __( 'Current statuses', 'wormiss' ), 'wormiss_access' );
+		self::field( 'access_require_unexpired', __( 'Require an unexpired membership', 'wormiss' ), 'wormiss_access' );
 
 		self::section( 'wormiss_events', __( 'iMIS events', 'wormiss' ), [ __CLASS__, 'events_intro' ] );
 		self::field( 'event_statuses', __( 'Event statuses to show', 'wormiss' ), 'wormiss_events' );
@@ -639,6 +640,7 @@ class Wormiss_Admin {
 	 * @return void
 	 */
 	public static function access_intro(): void {
+		echo '<input type="hidden" name="' . esc_attr( Wormiss_Settings::OPTION ) . '[access_section]" value="1" />';
 		echo '<p>'
 			. esc_html__( 'Posts, pages and Members only blocks can be limited to members, by membership type and status.', 'wormiss' )
 			. ' ' . esc_html__( "The membership query reads a member's own record (their iMIS ID is its first prompt).", 'wormiss' )
@@ -1240,6 +1242,7 @@ class Wormiss_Admin {
 				}
 				echo '</p>';
 				return;
+			case 'access_require_unexpired':
 			case 'log_enabled':
 			case 'log_capture':
 			case 'activity_enabled':
@@ -1279,6 +1282,12 @@ class Wormiss_Admin {
 					esc_attr( $name ),
 					checked( (bool) $value, true, false )
 				);
+				if ( 'access_require_unexpired' === $key ) {
+					echo ' <span class="description">'
+						. esc_html__( 'As well as the type and status, a member\'s paid-until date (from the daily sync) must not', 'wormiss' )
+						. ' ' . esc_html__( 'have passed. A member with no paid-until date is not refused. Off: type and status only.', 'wormiss' )
+						. '</span>';
+				}
 				if ( 'event_registration_enabled' === $key ) {
 					echo ' <span class="description">'
 						. esc_html__( 'Free events (registration required, no fee) get Register and Cancel buttons for', 'wormiss' )

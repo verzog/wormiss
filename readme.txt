@@ -4,7 +4,7 @@ Tags: imis, membership, association, events, members
 Requires at least: 6.6
 Tested up to: 7.1
 Requires PHP: 8.1
-Stable tag: 0.89.0
+Stable tag: 0.90.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -208,6 +208,9 @@ No: the tracked link records the download and then opens the file, but files in
 the Media Library can still be opened directly by anyone with their address.
 
 == Changelog ==
+
+= 0.90.0 =
+* Members-only content: a new **"Require an unexpired membership"** setting (Wormiss > Settings > Members, under Members-only content). When it is on, a member must also have a paid-until date that has not passed to read members-only posts, pages and blocks — not just a matching type and status. The date is the one the daily member sync copies onto each account, so the check does not call iMIS and keeps working when iMIS is unavailable. A member whose record carries no paid-until date is not refused (an unknown date is treated like an unknown status: it does not lock anyone out), and the setting is off by default, so existing sites are unchanged until an administrator turns it on.
 
 = 0.89.0 =
 * Blog import: old posts no longer show a broken-image icon where a picture had no address. Some posts imported from the old blog carried a leftover `<img>` tag with an empty or missing address (for example a picture that had been removed); the browser drew this as a broken-image icon. The importer now drops such address-less pictures when it tidies an old post's HTML. Pictures with a real address are unaffected.
