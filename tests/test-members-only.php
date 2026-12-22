@@ -398,4 +398,68 @@ class Test_Wormiss_Members_Only extends Wormiss_Test_Case {
 		wp_set_current_user( $user_id );
 		$this->assertStringContainsString( self::SECRET, $this->content( $post_id ) );
 	}
+
+	/**
+	 * The synced membership copy decides type and status with no membership query and no iMIS call.
+	 *
+	 * @return void
+	 */
+	public function test_synced_membership_used_without_query(): void {
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save(
+			$user_id,
+			[
+				'type'   => 'Fellow',
+				'status' => 'Active',
+			]
+		);
+		wp_set_current_user( $user_id );
+
+		// A post for Fellows: the synced type and status match.
+		$this->assertStringContainsString( self::SECRET, $this->content( $this->members_post( 'Fellow', 'Active' ) ) );
+
+		// A post for a type the synced copy is not: refused.
+		Wormiss_Access::reset();
+		$this->assertStringNotContainsString( self::SECRET, $this->content( $this->members_post( 'Associate' ) ) );
+
+		// iMIS was never contacted: the copy on the account was enough.
+		$this->assertSame( [], $this->imis->requests );
+	}
+
+	/**
+	 * The synced membership copy is preferred over the membership query: when both exist, the copy
+	 * decides and iMIS is not contacted.
+	 *
+	 * @return void
+	 */
+	public function test_synced_membership_preferred_over_query(): void {
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save(
+			$user_id,
+			[
+				'type'   => 'Fellow',
+				'status' => 'Active',
+			]
+		);
+		// A query is set and would answer with a non-matching type, but the copy wins.
+		$this->membership( 'Associate', 'Lapsed' );
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( self::SECRET, $this->content( $this->members_post( 'Fellow', 'Active' ) ) );
+		$this->assertSame( [], $this->imis->requests );
+	}
+
+	/**
+	 * A synced copy with only dates (no type or status) leaves type and status to the query.
+	 *
+	 * @return void
+	 */
+	public function test_dates_only_sync_falls_back_to_query(): void {
+		$user_id = $this->member( '12345' );
+		Wormiss_Membership::save( $user_id, [ 'expires' => $this->days_from_today( 365 ) ] );
+		$this->membership( 'Fellow', 'Active' );
+		wp_set_current_user( $user_id );
+		$this->assertStringContainsString( self::SECRET, $this->content( $this->members_post( 'Fellow', 'Active' ) ) );
+		// The query was consulted (iMIS contacted) because the copy had no type or status.
+		$this->assertNotEmpty( $this->imis->requests );
+	}
 }
